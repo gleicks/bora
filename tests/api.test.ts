@@ -40,12 +40,14 @@ async function entrar(email: string, senha: string) {
 const daqui = (horas: number) => new Date(Date.now() + horas * 3600_000).toISOString();
 
 async function novoBolao(extra: object = {}) {
-  const { id: grupo } = await ok('POST', '/api/grupos', { nome: 'Turma', pixTipo: 'celular', pixChave: '43 99999-0000', pixTitular: 'Ana Souza', pixCidade: 'Cambé' });
-  await ok('POST', `/api/grupos/${grupo}/pessoas`, { pessoas: [{ nome: 'Carlos Lima', telefone: '(43) 98888-1111' }, { nome: 'Duda Reis' }, { nome: 'Enzo Paz' }] });
-  const { id } = await ok('POST', `/api/grupos/${grupo}/boloes`, {
+  const { id: turma } = await ok('POST', '/api/turmas', { nome: 'Turma', pixTipo: 'celular', pixChave: '43 99999-0000', pixTitular: 'Ana Souza', pixCidade: 'Cambé' });
+  // Quem cria a turma também é pessoa dela. Fica inativo aqui para os cenários terem só os três amigos.
+  await db.q('UPDATE pessoas SET ativo = false WHERE turma_id = $1', [turma]);
+  await ok('POST', `/api/turmas/${turma}/pessoas`, { pessoas: [{ nome: 'Carlos Lima', telefone: '(43) 98888-1111' }, { nome: 'Duda Reis' }, { nome: 'Enzo Paz' }] });
+  const { id } = await ok('POST', `/api/turmas/${turma}/boloes`, {
     titulo: 'Virada', loteria: 'megasena', concurso: 3100, sorteioEm: daqui(48), pagarAte: daqui(24), valorCota: 2000, incluirTodos: true, ...extra,
   });
-  return { grupo, id, b: await ok('GET', `/api/boloes/${id}`) };
+  return { turma, id, b: await ok('GET', `/api/boloes/${id}`) };
 }
 /** Simula a passagem do tempo até depois do sorteio. */
 const sortear = (id: string) => db.q(`UPDATE boloes SET sorteio_em = now() - interval '1 hour', pagar_ate = now() - interval '2 hours' WHERE id = $1`, [id]);
@@ -62,30 +64,30 @@ before(async () => {
 after(async () => { await app.close(); await db.fechar(); });
 
 test('sem login nada do organizador abre', async () => {
-  for (const url of ['/api/eu', '/api/painel']) await recusa(401, /Entre/, 'GET', url, undefined, '');
+  for (const url of ['/api/eu', '/api/inicio']) await recusa(401, /Entre/, 'GET', url, undefined, '');
   await recusa(401, /incorretos/, 'POST', '/api/login', { email: 'ana@exemplo.com', senha: 'errada' }, '');
 });
 
 test('um organizador não vê nem altera dados de outro', async () => {
-  const { grupo, b } = await novoBolao();
+  const { turma, b } = await novoBolao();
   const p = b.participacoes[0];
-  await recusa(404, /não encontrado/, 'GET', `/api/grupos/${grupo}`, undefined, bia);
-  await recusa(404, /não encontrado/, 'GET', `/api/boloes/${b.id}`, undefined, bia);
-  await recusa(404, /não encontrado/, 'PUT', `/api/pessoas/${p.pessoaId}`, { nome: 'X' }, bia);
-  await recusa(404, /não encontrado/, 'POST', `/api/participacoes/${p.id}/pagamento`, { acao: 'confirmar' }, bia);
-  await recusa(404, /não encontrado/, 'POST', `/api/boloes/${b.id}/jogos`, { jogos: [{ dezenas: [1, 2, 3, 4, 5, 6] }] }, bia);
-  await recusa(404, /não encontrado/, 'POST', `/api/boloes/${b.id}/resultado`, { origem: 'manual', dezenas: [1, 2, 3, 4, 5, 6] }, bia);
+  await recusa(404, /não encontrad/, 'GET', `/api/turmas/${turma}`, undefined, bia);
+  await recusa(404, /não encontrad/, 'GET', `/api/boloes/${b.id}`, undefined, bia);
+  await recusa(404, /não encontrad/, 'PUT', `/api/pessoas/${p.pessoaId}`, { nome: 'X' }, bia);
+  await recusa(404, /não encontrad/, 'POST', `/api/participacoes/${p.id}/pagamento`, { acao: 'confirmar' }, bia);
+  await recusa(404, /não encontrad/, 'POST', `/api/boloes/${b.id}/jogos`, { jogos: [{ dezenas: [1, 2, 3, 4, 5, 6] }] }, bia);
+  await recusa(404, /não encontrad/, 'POST', `/api/boloes/${b.id}/resultado`, { origem: 'manual', dezenas: [1, 2, 3, 4, 5, 6] }, bia);
   await ok('POST', `/api/publico/participacao/${p.token}/comprovante`, PNG, '', 'image/png');
   const arquivo = (await ok('GET', `/api/boloes/${b.id}`)).participacoes[0].comprovantes[0].id;
-  await recusa(404, /não encontrado/, 'GET', `/api/arquivos/${arquivo}`, undefined, bia);
+  await recusa(404, /não encontrad/, 'GET', `/api/arquivos/${arquivo}`, undefined, bia);
 });
 
 test('resultado de bolão alheio responde 404 antes de qualquer consulta', async () => {
   const { b } = await novoBolao({ concurso: null });
-  await recusa(404, /não encontrado/, 'POST', `/api/boloes/${b.id}/resultado`, { origem: 'caixa' }, bia);
+  await recusa(404, /não encontrad/, 'POST', `/api/boloes/${b.id}/resultado`, { origem: 'caixa' }, bia);
 });
 
-test('pessoa de outro grupo não entra no bolão', async () => {
+test('pessoa de outra turma não entra no bolão', async () => {
   const { b } = await novoBolao();
   const outro = await novoBolao();
   await recusa(409, /já estão/, 'POST', `/api/boloes/${b.id}/participacoes`, { pessoaIds: [outro.b.participacoes[0].pessoaId], cotas: 1 });
@@ -100,8 +102,8 @@ test('link público não expõe contato, Pix, links pessoais nem comprovantes', 
     assert.ok(!texto.includes(segredo), `vazou ${segredo}`);
   }
   const arquivo = (await ok('GET', `/api/boloes/${b.id}`)).participacoes[0].comprovantes[0].id;
-  await recusa(404, /não encontrado/, 'GET', `/api/publico/bolao/${b.token}/bilhete/${arquivo}`, undefined, '');
-  await recusa(404, /não encontrado/, 'GET', `/api/publico/participacao/${b.participacoes[1].token}/comprovante/${arquivo}`, undefined, '');
+  await recusa(404, /não encontrad/, 'GET', `/api/publico/bolao/${b.token}/bilhete/${arquivo}`, undefined, '');
+  await recusa(404, /não encontrad/, 'GET', `/api/publico/participacao/${b.participacoes[1].token}/comprovante/${arquivo}`, undefined, '');
   assert.equal((await chamar('GET', `/api/publico/participacao/${b.participacoes[0].token}/comprovante/${arquivo}`, undefined, '')).status, 200);
 });
 
@@ -191,7 +193,7 @@ test('valor da cota trava depois do primeiro pagamento', async () => {
 });
 
 test('envio vindo de outro site é barrado', async () => {
-  const r = await app.inject({ method: 'POST', url: '/api/grupos', headers: { cookie: ana, origin: 'https://malicioso.example' }, payload: { nome: 'X' } });
+  const r = await app.inject({ method: 'POST', url: '/api/turmas', headers: { cookie: ana, origin: 'https://malicioso.example' }, payload: { nome: 'X' } });
   assert.equal(r.statusCode, 403);
 });
 
@@ -223,10 +225,10 @@ test('depois do sorteio, data, loteria e concurso não mudam mais', async () => 
 });
 
 test('depois do sorteio ninguém entra nem muda de cotas, e pagamentos ficam marcados', async () => {
-  const { grupo, b } = await novoBolao();
+  const { turma, b } = await novoBolao();
   const [carlos, duda] = b.participacoes;
-  await ok('POST', `/api/grupos/${grupo}/pessoas`, { pessoas: [{ nome: 'Novato Tardio' }] });
-  const novato = (await ok('GET', `/api/grupos/${grupo}`)).pessoas.find((p: any) => p.nome === 'Novato Tardio');
+  await ok('POST', `/api/turmas/${turma}/pessoas`, { pessoas: [{ nome: 'Novato Tardio' }] });
+  const novato = (await ok('GET', `/api/turmas/${turma}`)).pessoas.find((p: any) => p.nome === 'Novato Tardio');
   await sortear(b.id);
   await recusa(409, /sorteio já aconteceu/, 'POST', `/api/boloes/${b.id}/participacoes`, { pessoaIds: [novato.id], cotas: 1 });
   await recusa(409, /sorteio já aconteceu/, 'PUT', `/api/participacoes/${carlos.id}`, { cotas: 9 });

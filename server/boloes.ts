@@ -21,8 +21,8 @@ export function nomePublico(nome: string): string {
 
 /** Tudo sobre um bolão, já com totais, acertos e rateio calculados. */
 export async function carregarBolao(q: Consulta, id: string) {
-  const [b] = await q(`SELECT b.*, g.nome AS grupo_nome, g.pix_tipo, g.pix_chave, g.pix_titular, g.pix_cidade
-    FROM boloes b JOIN grupos g ON g.id = b.grupo_id WHERE b.id = $1`, [id]);
+  const [b] = await q(`SELECT b.*, t.nome AS turma_nome, o.nome AS organizador, t.pix_chave AS turma_chave, t.pix_titular AS turma_titular, t.pix_cidade AS turma_cidade
+    FROM boloes b JOIN turmas t ON t.id = b.turma_id LEFT JOIN pessoas o ON o.turma_id = b.turma_id AND o.usuario_id = b.organizador_id WHERE b.id = $1`, [id]);
   if (!b) return null;
   const participacoes = await q(`SELECT p.*, pe.nome, pe.telefone,
       (SELECT coalesce(json_agg(json_build_object('id', a.id, 'mime', a.mime, 'em', a.criado_em) ORDER BY a.criado_em DESC), '[]')
@@ -53,8 +53,9 @@ export async function carregarBolao(q: Consulta, id: string) {
 
   return {
     id: b.id as string,
-    grupoId: b.grupo_id as string,
-    grupo: b.grupo_nome as string,
+    turmaId: b.turma_id as string,
+    turma: b.turma_nome as string,
+    organizador: b.organizador as string | null,
     token: b.token as string,
     titulo: b.titulo as string,
     loteria: b.loteria as LoteriaId,
@@ -68,7 +69,10 @@ export async function carregarBolao(q: Consulta, id: string) {
     resultado,
     premio: b.premio as number | null,
     premioEstimado: resultado ? premioEstimado(l, jogosLidos, resultado) : null,
-    pix: b.pix_chave ? { chave: b.pix_chave as string, titular: b.pix_titular as string, cidade: b.pix_cidade as string } : null,
+    /** Para onde pagar: a chave própria do bolão ou, sem ela, a da turma. */
+    pix: b.pix_chave ? { chave: b.pix_chave as string, titular: b.pix_titular as string, cidade: b.pix_cidade as string }
+      : b.turma_chave ? { chave: b.turma_chave as string, titular: b.turma_titular as string, cidade: b.turma_cidade as string } : null,
+    pixProprio: b.pix_chave ? { pixTipo: b.pix_tipo as string, pixChave: b.pix_chave as string, pixTitular: b.pix_titular as string, pixCidade: b.pix_cidade as string } : null,
     totais: {
       cotas, cotasPagas,
       arrecadado: cotasPagas * b.valor_cota,
@@ -101,9 +105,10 @@ export type BolaoCompleto = NonNullable<Awaited<ReturnType<typeof carregarBolao>
 
 /** O que qualquer pessoa com o link vê. Sem telefone, sem chave Pix, sem comprovante e sem links pessoais. */
 export function visaoPublica(b: BolaoCompleto) {
-  const { pix: _pix, grupoId: _g, id: _id, premioEstimado: _e, participacoes, historico, ...resto } = b;
+  const { pix: _pix, pixProprio: _pp, turmaId: _t, id: _id, premioEstimado: _e, participacoes, historico, ...resto } = b;
   return {
     ...resto,
+    organizador: b.organizador && nomePublico(b.organizador),
     historico: historico.map((h) => ({ ...h, autor: nomePublico(h.autor) })),
     participacoes: participacoes.map((p) => ({
       nome: nomePublico(p.nome), cotas: p.cotas, pagamento: p.pagamento, premio: p.premio, premioPagoEm: p.premioPagoEm,

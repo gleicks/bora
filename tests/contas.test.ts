@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { criarApp } from '../server/app.ts';
+import { criarPrimeiroUsuario, resumo } from '../server/auth.ts';
+import { migrar } from '../server/db.ts';
+import { bancoEmbutido } from '../scripts/pglite.ts';
+
+const db = bancoEmbutido();
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+let privado: FastifyInstance;
+let publico: FastifyInstance;
+let dono = '';
+let n = 0;
+
+async function chamar(cookie: string, metodo: string, url: string, corpo?: unknown, { app = privado, tipo = '' } = {}) {
+  const r = await app.inject({
+    // Cada chamada vem de um IP, para o limite de tentativas não interferir.
+    method: metodo as any, url, remoteAddress: `10.0.${(n >> 8) & 255}.${n++ & 255}`,
+    headers: { ...(cookie ? { cookie } : {}), ...(tipo ? { 'content-type': tipo } : {}) },
+    ...(corpo === undefined ? {} : { payload: corpo as any }),
+  });
+  const json = r.headers['content-type']?.toString().includes('json');
+  return { status: r.statusCode, corpo: json ? r.json() : null, cookie: String(r.headers['set-cookie'] ?? '').split(';')[0]! };
+}
+async function ok(...a: Parameters<typeof chamar>): Promise<any> {
+  const r = await chamar(...a);
+  assert.equal(r.status, 200, `${a[1]} ${a[2]}: ${JSON.stringify(r.corpo)}`);
+  return r.corpo;
+}
+async function recusa(status: number, texto: RegExp, ...a: Parameters<typeof chamar>) {
+  const r = await chamar(...a);
+  assert.equal(r.status, status, `${a[1]} ${a[2]}: ${JSON.stringify(r.corpo)}`);
+  assert.match(r.corpo.erro, texto);
+}
+const daqui = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+const bolao = { titulo: 'Virada', loteria: 'megasena', concurso: 3100, sorteioEm: daqui(48), pagarAte: daqui(24), valorCota: 2000, incluirTodos: true };
+const novaTurma = async (nome = 'Família') => (await ok(dono, 'POST', '/api/turmas', { nome })).id as string;
+const pessoa = async (turma: string, nome: string, cookie = dono) => (await ok(cookie, 'GET', `/api/turmas/${turma}`)).pessoas.find((p: any) => p.nome === nome);
+
+/** Convida e cria a conta, como a pessoa faria pelo link. */
+async function convidado(turma: string, nome: string, pessoaId?: string) {
+  const { token } = await ok(dono, 'POST', `/api/turmas/${turma}/convites`, pessoaId ? { pessoaId } : {});
+  const email = `${nome.toLowerCase().replace(/\W/g, '')}${n}@exemplo.com`;
+  const r = await chamar('', 'POST', `/api/publico/convite/${token}/conta`, { nome, email, senha: 'senha-bem-grande' });
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  assert.equal(r.corpo.turmaId, turma);
+  return { cookie: r.cookie, email, token };
+}
+
+before(async () => {
+  await migrar(db);
+  await criarPrimeiroUsuario(db, { nome: 'Dono Silva', email: 'dono@exemplo.com', senha: 'senha-do-dono' });
+  privado = await criarApp({ db, buscar: async () => null });
+  publico = await criarApp({ db, modo: 'publico', buscar: async () => null });
+  dono = (await chamar('', 'POST', '/api/login', { email: 'dono@exemplo.com', senha: 'senha-do-dono' })).cookie;
+});
+after(async () => { await privado.close(); await publico.close(); await db.fechar(); });
+
+test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza', async () => {
+  const turma = await novaTurma();
+  await ok(dono, 'POST', `/api/turmas/${turma}/pessoas`, { pessoas: [{ nome: 'Contato', telefone: '43 98888-1111' }] });
+  const { cookie: membro } = await convidado(turma, 'Membro');
+  const { cookie: deFora } = await convidado(await novaTurma('Outra'), 'Fora');
+  const { id: b } = await ok(dono, 'POST', `/api/turmas/${turma}/boloes`, bolao);
+  let x = await ok(dono, 'POST', `/api/boloes/${b}/jogos`, { jogos: [{ dezenas: [1, 2, 3, 4, 5, 6] }] });
+  x = await ok(dono, 'POST', `/api/boloes/${b}/bilhetes`, PNG, { tipo: 'image/png' });
+  const p = x.participacoes[0].id;
+  const contato = (await pessoa(turma, 'Contato')).id;
+  const convite = (await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {})).id;
+
+  // [endereço, corpo, o que o membro recebe]
+  const DE_TURMA: Record<string, [string, unknown, number]> = {
+    'GET /api/turmas/:id': [turma, undefined, 200],
+    'PUT /api/turmas/:id': [turma, { nome: 'X' }, 403],
+    'DELETE /api/turmas/:id': [turma, undefined, 403],
+    'POST /api/turmas/:id/pessoas': [turma, { pessoas: [{ nome: 'X' }] }, 403],
+    'POST /api/turmas/:id/convites': [turma, {}, 403],
+    'POST /api/turmas/:id/boloes': [turma, bolao, 200],
+    'PUT /api/pessoas/:id': [contato, { nome: 'X' }, 403],
+    'DELETE /api/pessoas/:id': [contato, undefined, 403],
+    'PUT /api/pessoas/:id/papel': [contato, { papel: 'admin' }, 403],
+    'POST /api/pessoas/:id/desvincular': [contato, undefined, 403],
+    'DELETE /api/convites/:id': [convite, undefined, 403],
+    'GET /api/boloes/:id': [b, undefined, 403],
+    'PUT /api/boloes/:id': [b, bolao, 403],
+    'DELETE /api/boloes/:id': [b, undefined, 403],
+    'POST /api/boloes/:id/fechar': [b, undefined, 403],
+    'POST /api/boloes/:id/reabrir': [b, { motivo: 'teste' }, 403],
+    'POST /api/boloes/:id/cancelar': [b, { motivo: 'teste' }, 403],
+    'POST /api/boloes/:id/participacoes': [b, { pessoaIds: [contato], cotas: 1 }, 403],
+    'POST /api/boloes/:id/jogos': [b, { jogos: [{ dezenas: [1, 2, 3, 4, 5, 6] }] }, 403],
+    'POST /api/boloes/:id/bilhetes': [b, PNG, 403],
+    'POST /api/boloes/:id/resultado': [b, { origem: 'caixa' }, 403],
+    'POST /api/boloes/:id/premio': [b, { premio: 1 }, 403],
+    'PUT /api/participacoes/:id': [p, { cotas: 2 }, 403],
+    'DELETE /api/participacoes/:id': [p, undefined, 403],
+    'POST /api/participacoes/:id/pagamento': [p, { acao: 'confirmar' }, 403],
+    'POST /api/participacoes/:id/comprovante': [p, PNG, 403],
+    'POST /api/participacoes/:id/premio': [p, { pago: true }, 403],
+    'DELETE /api/jogos/:id': [x.jogos[0].id, undefined, 403],
+    'GET /api/arquivos/:id': [x.bilhetes[0].id, undefined, 403],
+    'DELETE /api/arquivos/:id': [x.bilhetes[0].id, undefined, 403],
+  };
+  // Não devolvem dados de uma turma escolhida pelo endereço: dependem da própria conta ou de um link secreto.
+  const SEM_TURMA = [
+    'GET /api/saude', 'POST /api/login', 'POST /api/logout', 'GET /api/eu', 'POST /api/senha', 'POST /api/organizador',
+    'GET /api/contas', 'POST /api/contas/:id/link-senha', 'GET /api/inicio', 'POST /api/turmas', 'POST /api/convites/:token/aceitar',
+    'GET /api/loterias', 'GET /api/loterias/:loteria/proximo', 'GET /api/loterias/:loteria/resultado', 'GET /api/loterias/:loteria/resultado/:concurso',
+  ];
+  const novas = privado.rotas.filter((r) => !DE_TURMA[r] && !SEM_TURMA.includes(r) && !r.includes(' /api/publico/'));
+  assert.deepEqual(novas, [], 'classifique as rotas novas neste teste');
+  for (const r of Object.keys(DE_TURMA)) assert.ok(privado.rotas.includes(r), `${r} não existe mais`);
+
+  for (const [rota, [id, corpo, doMembro]] of Object.entries(DE_TURMA)) {
+    const [metodo, url] = rota.replace(':id', id).split(' ') as [string, string];
+    const tipo = corpo === PNG ? 'image/png' : '';
+    assert.equal((await chamar('', metodo, url, corpo, { tipo })).status, 401, `${rota} sem conta`);
+    const fora = await chamar(deFora, metodo, url, corpo, { tipo });
+    assert.equal(fora.status, 404, `${rota} com conta de fora: ${JSON.stringify(fora.corpo)}`);
+    assert.equal((await chamar(membro, metodo, url, corpo, { tipo })).status, doMembro, `${rota} com membro`);
+  }
+  assert.equal((await ok(deFora, 'GET', '/api/inicio')).boloes.length, 0);
+});
+
+test('membro não vê contatos nem Pix, e organiza o evento que criou', async () => {
+  const turma = await novaTurma();
+  await ok(dono, 'PUT', `/api/turmas/${turma}`, { nome: 'Família', pixTipo: 'celular', pixChave: '43 99999-0000', pixTitular: 'Dono' });
+  await ok(dono, 'POST', `/api/turmas/${turma}/pessoas`, { pessoas: [{ nome: 'Contato', telefone: '43 98888-1111', email: 'contato@exemplo.com', observacao: 'segredo' }] });
+  const { cookie } = await convidado(turma, 'Membro');
+  const visto = JSON.stringify(await ok(cookie, 'GET', `/api/turmas/${turma}`));
+  for (const s of ['98888', '99999', 'contato@', 'segredo']) assert.ok(!visto.includes(s), `vazou ${s}`);
+
+  const { id: doDono } = await ok(dono, 'POST', `/api/turmas/${turma}/boloes`, bolao);
+  const { id: meu } = await ok(cookie, 'POST', `/api/turmas/${turma}/boloes`, { ...bolao, titulo: 'Meu', incluirTodos: false });
+  const { boloes } = await ok(cookie, 'GET', '/api/inicio');
+  const alheio = boloes.find((b: any) => b.id === doDono);
+  assert.deepEqual([alheio.gere, alheio.emAnalise, alheio.meuPagamento], [false, null, 'pendente']);
+  assert.equal((await ok('', 'GET', `/api/publico/participacao/${alheio.meuToken}`)).eu.nome, 'Membro');
+  assert.equal(boloes.find((b: any) => b.id === meu).gere, true);
+  assert.equal((await ok(cookie, 'GET', `/api/boloes/${meu}`)).organizador, 'Membro');
+  assert.equal((await ok(dono, 'GET', `/api/boloes/${meu}`)).id, meu, 'quem administra também gere');
+});
+
+test('no privado só o dono cria turmas; no público, só organizador, até 5', async () => {
+  const { cookie } = await convidado(await novaTurma(), 'Leo');
+  await recusa(403, /só o dono/, cookie, 'POST', '/api/turmas', { nome: 'X' });
+  await recusa(403, /só o dono/, cookie, 'POST', '/api/organizador');
+  await recusa(403, /organizador/, cookie, 'POST', '/api/turmas', { nome: 'X' }, { app: publico });
+  assert.equal((await ok(cookie, 'POST', '/api/organizador', undefined, { app: publico })).podeCriarTurma, true);
+  for (let i = 0; i < 5; i++) await ok(cookie, 'POST', '/api/turmas', { nome: `T${i}` }, { app: publico });
+  await recusa(409, /até 5 turmas/, cookie, 'POST', '/api/turmas', { nome: 'T6' }, { app: publico });
+  assert.equal((await ok(cookie, 'GET', '/api/inicio')).turmas.length, 6, 'continua na turma em que entrou como convidado');
+});
+
+test('no público, a turma vai até 50 pessoas', async () => {
+  const turma = await novaTurma();
+  const lote = (q: number) => ({ pessoas: Array.from({ length: q }, (_, i) => ({ nome: `P${i}` })) });
+  await recusa(409, /até 50 pessoas/, dono, 'POST', `/api/turmas/${turma}/pessoas`, lote(50), { app: publico });
+  await ok(dono, 'POST', `/api/turmas/${turma}/pessoas`, lote(49), { app: publico });
+  const { token } = await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {});
+  const conta = { nome: 'Tarde', email: 'tarde@exemplo.com', senha: 'senha-bem-grande' };
+  await recusa(409, /até 50 pessoas/, '', 'POST', `/api/publico/convite/${token}/conta`, conta, { app: publico });
+  assert.equal((await db.q(`SELECT 1 FROM usuarios WHERE email = 'tarde@exemplo.com'`)).length, 0, 'não sobra conta sem turma');
+});
+
+test('convite nominal mantém o cadastro e vale uma vez; geral não duplica quem já está', async () => {
+  const turma = await novaTurma();
+  await ok(dono, 'POST', `/api/turmas/${turma}/pessoas`, { pessoas: [{ nome: 'Avó Rita' }] });
+  const { id } = await pessoa(turma, 'Avó Rita');
+  const { cookie, email, token } = await convidado(turma, 'Rita', id);
+  assert.equal((await pessoa(turma, 'Avó Rita')).temConta, true);
+  await recusa(404, /venceu ou foi cancelado/, '', 'GET', `/api/publico/convite/${token}`);
+  await recusa(409, /já tem conta/, dono, 'POST', `/api/turmas/${turma}/convites`, { pessoaId: id });
+
+  const geral = (await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {})).token;
+  assert.deepEqual(await ok('', 'GET', `/api/publico/convite/${geral}`), { turma: 'Família', convidadoPor: 'Dono S.', para: null });
+  const antes = (await ok(dono, 'GET', `/api/turmas/${turma}`)).pessoas.length;
+  assert.equal((await ok(cookie, 'POST', `/api/convites/${geral}/aceitar`)).turmaId, turma);
+  assert.equal((await ok(dono, 'GET', `/api/turmas/${turma}`)).pessoas.length, antes);
+
+  // Quem já tem conta entra em outra turma sem criar uma segunda.
+  const outra = await novaTurma('Amigos');
+  const convite = (await ok(dono, 'POST', `/api/turmas/${outra}/convites`, {})).token;
+  await recusa(409, /Já existe uma conta/, '', 'POST', `/api/publico/convite/${convite}/conta`, { nome: 'Rita', email: ` ${email.toUpperCase()} `, senha: 'senha-bem-grande' });
+  await ok(cookie, 'POST', `/api/convites/${convite}/aceitar`);
+  assert.equal((await ok(cookie, 'GET', '/api/inicio')).turmas.length, 2);
+});
+
+test('convite vencido ou cancelado não abre, e o token não fica no banco', async () => {
+  const turma = await novaTurma();
+  const { id, token } = await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {});
+  assert.equal((await db.q('SELECT 1 FROM convites WHERE token_hash = $1', [token])).length, 0);
+  await db.q(`UPDATE convites SET expira_em = now() - interval '1 second' WHERE id = $1`, [id]);
+  await recusa(404, /venceu/, '', 'GET', `/api/publico/convite/${token}`);
+  await recusa(404, /venceu/, dono, 'POST', `/api/convites/${token}/aceitar`);
+  const outro = await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {});
+  await ok(dono, 'DELETE', `/api/convites/${outro.id}`);
+  await recusa(404, /cancelado/, '', 'GET', `/api/publico/convite/${outro.token}`);
+});
+
+test('a turma sempre tem um administrador, e quem sai perde o acesso', async () => {
+  const turma = await novaTurma();
+  const { cookie } = await convidado(turma, 'Leo');
+  const eu = await pessoa(turma, 'Dono Silva');
+  const leo = await pessoa(turma, 'Leo');
+  await recusa(409, /pelo menos um administrador/, dono, 'PUT', `/api/pessoas/${eu.id}/papel`, { papel: 'membro' });
+  await recusa(409, /pelo menos um administrador/, dono, 'POST', `/api/pessoas/${eu.id}/desvincular`);
+  await recusa(409, /pelo menos um administrador/, dono, 'DELETE', `/api/pessoas/${eu.id}`);
+  await ok(dono, 'POST', `/api/turmas/${turma}/pessoas`, { pessoas: [{ nome: 'Sem Conta' }] });
+  await recusa(409, /tem conta/, dono, 'PUT', `/api/pessoas/${(await pessoa(turma, 'Sem Conta')).id}/papel`, { papel: 'admin' });
+  await ok(dono, 'PUT', `/api/pessoas/${leo.id}/papel`, { papel: 'admin' });
+  await recusa(403, /quem criou/, cookie, 'DELETE', `/api/turmas/${turma}`);
+  await ok(dono, 'PUT', `/api/pessoas/${leo.id}/papel`, { papel: 'membro' });
+  await ok(cookie, 'POST', `/api/pessoas/${leo.id}/desvincular`);
+  await recusa(404, /não encontrada/, cookie, 'GET', `/api/turmas/${turma}`);
+  assert.equal((await pessoa(turma, 'Leo')).temConta, false, 'o contato e o histórico continuam');
+});
+
+test('link de senha: só o dono gera, vale uma vez e derruba as sessões', async () => {
+  const { cookie, email } = await convidado(await novaTurma(), 'Esquecida');
+  await recusa(403, /dono/, cookie, 'GET', '/api/contas');
+  await recusa(403, /dono/, dono, 'GET', '/api/contas', undefined, { app: publico });
+  const conta = (await ok(dono, 'GET', '/api/contas')).find((c: any) => c.email === email);
+  await recusa(403, /dono/, cookie, 'POST', `/api/contas/${conta.id}/link-senha`);
+  const velho = (await ok(dono, 'POST', `/api/contas/${conta.id}/link-senha`)).token;
+  const { token } = await ok(dono, 'POST', `/api/contas/${conta.id}/link-senha`);
+  await recusa(404, /venceu/, '', 'POST', '/api/publico/senha', { token: velho, nova: 'outra-senha-boa' });
+  await ok('', 'POST', '/api/publico/senha', { token, nova: 'outra-senha-boa' });
+  await recusa(404, /já foi usado/, '', 'POST', '/api/publico/senha', { token, nova: 'outra-senha-boa' });
+  await recusa(401, /Entre/, cookie, 'GET', '/api/eu');
+  await ok('', 'POST', '/api/login', { email, senha: 'outra-senha-boa' });
+  const vencido = (await ok(dono, 'POST', `/api/contas/${conta.id}/link-senha`)).token;
+  await db.q(`UPDATE links_senha SET expira_em = now() - interval '1 second' WHERE token_hash = $1`, [resumo(vencido)]);
+  await recusa(404, /venceu/, '', 'POST', '/api/publico/senha', { token: vencido, nova: 'outra-senha-boa' });
+});
+
+test('Pix do bolão substitui o da turma, e toda troca de destino aparece no histórico', async () => {
+  const turma = await novaTurma();
+  const daTurma = { nome: 'Família', pixTipo: 'celular', pixChave: '43 99999-0000', pixTitular: 'Dono' };
+  await ok(dono, 'PUT', `/api/turmas/${turma}`, daTurma);
+  const { cookie } = await convidado(turma, 'Leo');
+  const { id } = await ok(cookie, 'POST', `/api/turmas/${turma}/boloes`, bolao);
+  let b = await ok(cookie, 'GET', `/api/boloes/${id}`);
+  const pagina = async () => (await ok('', 'GET', `/api/publico/participacao/${b.participacoes[0].token}`)).pix;
+  assert.equal((await pagina()).titular, 'Dono');
+  await ok(dono, 'PUT', `/api/turmas/${turma}`, { ...daTurma, pixChave: '43 98888-0000' });
+  assert.match((await ok(cookie, 'GET', `/api/boloes/${id}`)).historico[0].texto, /chave Pix da turma/);
+
+  const { incluirTodos: _, ...campos } = bolao;
+  await recusa(400, /titular/, cookie, 'PUT', `/api/boloes/${id}`, { ...campos, pixTipo: 'email', pixChave: 'leo@exemplo.com', pixTitular: '' });
+  b = await ok(cookie, 'PUT', `/api/boloes/${id}`, { ...campos, pixTipo: 'email', pixChave: 'leo@exemplo.com', pixTitular: 'Leo' });
+  assert.match(b.historico[0].texto, /chave Pix/);
+  assert.ok(!b.historico[0].texto.includes('leo@'));
+  assert.equal((await pagina()).chave, 'leo@exemplo.com');
+  assert.ok(!JSON.stringify(await ok('', 'GET', `/api/publico/bolao/${b.token}`)).includes('leo@'));
+  assert.equal((await ok(cookie, 'PUT', `/api/boloes/${id}`, campos)).pix.titular, 'Leo', 'sem os campos, a chave continua');
+  await ok(cookie, 'PUT', `/api/boloes/${id}`, { ...campos, pixTipo: '' });
+  assert.equal((await pagina()).titular, 'Dono');
+});

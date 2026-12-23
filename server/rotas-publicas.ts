@@ -10,9 +10,9 @@ const MAX_COMPROVANTES = 5;
 
 export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco }) {
   app.get<T>('/api/publico/bolao/:token', { schema: { params } }, async (req) => {
-    const [b] = await db.q('SELECT id FROM boloes WHERE token = $1', [req.params.token]);
+    const [b] = await db.q('SELECT id, turma_id FROM boloes WHERE token = $1', [req.params.token]);
     if (!b) throw naoEncontrado('Bolão');
-    return visaoPublica((await carregarBolao(db.q, b.id))!);
+    return visaoPublica((await db.turma(b.turma_id, (q) => carregarBolao(q, b.id)))!);
   });
 
   app.get<{ Params: { token: string; arquivo: string } }>('/api/publico/bolao/:token/bilhete/:arquivo', { schema: { params } }, async (req, reply) => {
@@ -23,9 +23,9 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
 
   /** Página pessoal: a visão pública mais os dados de pagamento de quem recebeu o link. */
   async function pagina(token: string) {
-    const [p] = await db.q('SELECT id, bolao_id FROM participacoes WHERE token = $1', [token]);
+    const [p] = await db.q('SELECT id, bolao_id, turma_id FROM participacoes WHERE token = $1', [token]);
     if (!p) throw naoEncontrado('Participante');
-    const b = (await carregarBolao(db.q, p.bolao_id))!;
+    const b = (await db.turma(p.turma_id, (q) => carregarBolao(q, p.bolao_id)))!;
     const eu = b.participacoes.find((x) => x.id === p.id)!;
     return {
       ...visaoPublica(b),
@@ -48,9 +48,9 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
     schema: { params },
     config: { rateLimit: { max: 10, timeWindow: '10 minutes' } },
   }, async (req) => {
-    await db.tx(async (q) => {
-      const [ref] = await q('SELECT id, bolao_id FROM participacoes WHERE token = $1', [req.params.token]);
-      if (!ref) throw naoEncontrado('Participante');
+    const [ref] = await db.q('SELECT id, bolao_id, turma_id FROM participacoes WHERE token = $1', [req.params.token]);
+    if (!ref) throw naoEncontrado('Participante');
+    await db.turma(ref.turma_id, async (q) => {
       // Mesma ordem de travas das rotas do organizador: primeiro o bolão.
       const [b] = await q('SELECT status, sorteio_em <= now() AS sorteou FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]);
       const [p] = await q(`SELECT pa.pagamento, pe.nome, (SELECT count(*) FROM arquivos a WHERE a.participacao_id = pa.id) AS enviados
