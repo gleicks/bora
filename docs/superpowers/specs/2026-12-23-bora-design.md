@@ -156,6 +156,15 @@ Texto proposto para o rodapé e a página de regras:
 
 **Revisão jurídica antes de abrir.** Termos e privacidade serão modelos, não parecer jurídico. Pontos a revisar: LGPD, dados de menores, restrições alimentares (podem revelar saúde ou religião) e Bolões em um site aberto. Até lá, sugiro o público com o módulo Bolões **desligado**.
 
+### Cuidados para o site público **[Proposta]**
+
+- Bolões fica desligado no público, incluindo rotas e links.
+- Restrição alimentar é tratada como dado sensível: só a própria pessoa preenche, com consentimento separado.
+- Conta no público só para maiores de 18. Crianças aparecem apenas como quantidade.
+- Quem foi cadastrado por outra pessoa vê o aviso de privacidade na primeira abertura do link.
+- Sem bate-papo, perfil público nem busca de pessoas.
+- Hospedagem de preferência no Brasil ou no Espaço Econômico Europeu.
+
 ## 8. Dados existentes e nome
 
 - Migração automática: grupo vira turma, organizador vira administrador, bolão ganha seu evento. Testada com cópia dos dados e com backup antes.
