@@ -17,10 +17,15 @@ services:
       retries: 12
 
   app:
-    image: ${BORA_IMAGE:-bora:2.0.0}
+    image: ${BORA_IMAGE:-bora:0.0.2}
     build: .
     restart: unless-stopped
     init: true
+    # O app não grava em disco nem precisa de privilégio algum.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
@@ -30,9 +35,15 @@ services:
       PGUSER: ${BANCO_USUARIO:-bora}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       MODO: ${MODO:-privado}
+      # Módulos ligados, separados por vírgula. Vazio, liga todos.
+      MODULOS: ${MODULOS:-}
       ADMIN_NOME: ${ADMIN_NOME:-Organizador}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Entrada com o Google, opcional.
+      SITE: ${SITE:-}
+      GOOGLE_ID: ${GOOGLE_ID:-}
+      GOOGLE_SEGREDO: ${GOOGLE_SEGREDO:-}
       # Quantos proxies ficam na frente do app. Com um túnel antes do Nginx, use 2.
       PROXIES: ${PROXIES:-1}
     networks:

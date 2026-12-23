@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { api, useDados } from '../api.ts';
 import { plural } from '../formato.ts';
-import { Campo, LinkPronto, Papel, useAcao } from '../ui/base.tsx';
-import { useUsuario } from './Area.tsx';
+import { Campo, LinkPronto, Papel, useAcao, useConfirmar } from '../ui/base.tsx';
+import { useAvisoGoogle, useUsuario } from './Area.tsx';
 
 export function Conta() {
-  const { usuario } = useUsuario();
+  const { usuario, setDados } = useUsuario();
+  const dono = usuario.donoServidor && usuario.modo === 'privado';
+  const confirmar = useConfirmar();
   const { ocupado, executar } = useAcao();
   function trocar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -17,9 +19,16 @@ export function Conta() {
     <main className="mx-auto max-w-2xl space-y-5 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0"><h1 className="text-3xl [overflow-wrap:anywhere]">{usuario.nome}</h1><p className="text-lapis [overflow-wrap:anywhere]">{usuario.email}</p></div>
-        <button type="button" className="botao" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign('/'); })}>Sair da conta</button>
       </div>
+      {dono && usuario.pendentes > 0 && <Pedidos key={`p${usuario.pendentes}`} mudou={(pendentes) => setDados({ ...usuario, pendentes })} />}
       <Papel>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); const nome = new FormData(e.currentTarget).get('nome'); void executar(async () => setDados(await api('PUT', '/api/eu', { nome })), 'Nome salvo.'); }}>
+          <Campo rotulo="Seu nome" dica="Muda também nas turmas, menos onde o administrador escreveu outro."><input className="campo" name="nome" defaultValue={usuario.nome} autoComplete="name" maxLength={100} required /></Campo>
+          <button className="botao" disabled={ocupado}>Salvar nome</button>
+        </form>
+      </Papel>
+      <Google />
+      {usuario.temSenha && <Papel>
         <h2 className="mb-4 text-xl">Trocar senha</h2>
         <form onSubmit={trocar} className="space-y-4">
           <input type="text" className="hidden" autoComplete="username" value={usuario.email} readOnly tabIndex={-1} aria-hidden />
@@ -27,15 +36,72 @@ export function Conta() {
           <Campo rotulo="Nova senha" dica="Pelo menos 10 caracteres."><input className="campo" name="nova" type="password" autoComplete="new-password" minLength={10} required /></Campo>
           <button className="botao botao-principal" disabled={ocupado}>Trocar senha</button>
         </form>
+      </Papel>}
+      <Papel>
+        <h2 className="text-xl">Aparelhos conectados</h2>
+        <p className="mt-1 mb-3 text-lapis">Perdeu o celular ou entrou em um computador que não é seu? Saia de todos de uma vez, inclusive deste.</p>
+        <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Sair de todos os aparelhos?', texto: 'Você vai precisar entrar de novo em cada um.', acao: 'Sair de todos' })) void executar(async () => { await api('POST', '/api/sair-de-todos'); location.assign('/'); }); }}>Sair de todos os aparelhos</button>
       </Papel>
-      {usuario.donoServidor && usuario.modo === 'privado' && <Contas eu={usuario.id} />}
+      {dono && <Contas key={usuario.pendentes} eu={usuario.id} />}
     </main>
+  );
+}
+
+const VOLTA_GOOGLE: Record<string, string> = {
+  ligado: 'Conta Google ligada. Agora você pode entrar com ela.',
+  outra: 'Esta conta Google já está ligada a outra conta do BORA.',
+  falhou: 'Não deu para ligar a conta Google. Tente de novo.',
+};
+function Google() {
+  const { usuario, setDados } = useUsuario();
+  const { dados } = useDados<{ google: boolean }>('/api/publico/entrada');
+  const { ocupado, executar } = useAcao();
+  const volta = VOLTA_GOOGLE[useAvisoGoogle() ?? ''];
+  if (!dados?.google) return null;
+  return (
+    <Papel>
+      <h2 className="text-xl">Entrar com o Google</h2>
+      {volta && <p role="status" className="nota mt-3">{volta}</p>}
+      <p className="mt-1 mb-3 text-lapis">{!usuario.temGoogle ? 'Ligue sua conta Google para entrar sem digitar a senha.' : usuario.temSenha ? 'Sua conta Google está ligada. A senha também continua valendo.' : 'Você entra pelo Google. Para ter também uma senha, peça um link ao dono deste servidor.'}</p>
+      {!usuario.temGoogle ? <a className="botao" href="/api/google/ligar">Ligar conta Google</a>
+        : usuario.temSenha && <button type="button" className="botao" disabled={ocupado} onClick={() => void executar(async () => { await api('DELETE', '/api/google'); setDados({ ...usuario, temGoogle: false }); }, 'Conta Google desligada.')}>Desligar conta Google</button>}
+    </Papel>
+  );
+}
+
+interface ContaServidor { id: string; nome: string; email: string; turmas: number; aprovado: boolean; google: boolean }
+/** Só para o dono do servidor: quem se cadastrou pela tela de entrada e espera resposta. */
+function Pedidos({ mudou }: { mudou: (pendentes: number) => void }) {
+  const { dados } = useDados<ContaServidor[]>('/api/contas');
+  const { ocupado, executar } = useAcao();
+  if (!dados) return <div className="esqueleto h-40" />;
+  const pedidos = dados.filter((c) => !c.aprovado);
+  const responder = (c: ContaServidor, sim: boolean) => void executar(async () => {
+    await (sim ? api('POST', `/api/contas/${c.id}/aprovar`) : api('DELETE', `/api/contas/${c.id}`));
+    mudou(pedidos.length - 1);
+  }, sim ? `Conta de ${c.nome} aprovada. Avise a pessoa.` : 'Pedido recusado.');
+  return (
+    <Papel>
+      <h2 className="text-xl">Pedidos de conta</h2>
+      <p className="mb-2 text-lapis">Aprove só quem você conhece. A conta nova não vê turma nenhuma até receber um convite.</p>
+      <ul className="divide-y divide-linha">
+        {pedidos.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-semibold">{c.nome}</p><p className="text-lapis">{c.email}. {c.google ? 'E-mail confirmado pelo Google.' : 'E-mail não confirmado.'}</p></div>
+            <div className="flex gap-2">
+              <button type="button" className="botao botao-pequeno botao-perigo" disabled={ocupado} aria-label={`Recusar ${c.nome}`} onClick={() => responder(c, false)}>Recusar</button>
+              <button type="button" className="botao botao-pequeno botao-principal" disabled={ocupado} aria-label={`Aprovar ${c.nome}`} onClick={() => responder(c, true)}>Aprovar</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Papel>
   );
 }
 
 /** Só para o dono do servidor: ajuda quem esqueceu a senha, sem ver nem escolher a senha da pessoa. */
 function Contas({ eu }: { eu: string }) {
-  const { dados } = useDados<{ id: string; nome: string; email: string; turmas: number }[]>('/api/contas');
+  const { dados } = useDados<ContaServidor[]>('/api/contas');
   const [link, setLink] = useState<{ token: string; nome: string } | null>(null);
   const { ocupado, executar } = useAcao();
   if (!dados) return <div className="esqueleto h-40" />;
@@ -44,7 +110,7 @@ function Contas({ eu }: { eu: string }) {
       <h2 className="text-xl">Contas deste servidor</h2>
       <p className="mb-2 text-lapis">Se alguém esquecer a senha, crie um link para a pessoa escolher outra.</p>
       <ul className="divide-y divide-linha">
-        {dados.map((c) => (
+        {dados.filter((c) => c.aprovado).map((c) => (
           <li key={c.id} className="flex items-center justify-between gap-3 py-3">
             <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-semibold">{c.nome}{c.id === eu && ' (você)'}</p><p className="text-lapis">{c.email}, {plural(c.turmas, 'turma', 'turmas')}</p></div>
             {c.id !== eu && <button type="button" className="botao botao-pequeno" disabled={ocupado} aria-label={`Criar link de senha para ${c.nome}`} onClick={() => void executar(async () => setLink({ nome: c.nome, token: (await api<{ token: string }>('POST', `/api/contas/${c.id}/link-senha`)).token }))}>Link de senha</button>}

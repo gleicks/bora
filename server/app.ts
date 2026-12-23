@@ -5,13 +5,19 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import estaticos from '@fastify/static';
 import Fastify from 'fastify';
+import { lerModulos, type Modulo } from '../shared/modulos.ts';
 import type { Modo } from './acesso.ts';
 import { LIMITE_ARQUIVO, TIPOS_ARQUIVO } from './arquivos.ts';
 import { rotasAuth } from './auth.ts';
 import { buscarResultado, comMemoria, type BuscarCaixa } from './caixa.ts';
 import type { Banco } from './db.ts';
 import { rotasBoloes } from './rotas-boloes.ts';
+import { rotasCampanhas } from './rotas-campanhas.ts';
+import type { ConfigGoogle } from './google.ts';
+import { rotasContas } from './rotas-contas.ts';
+import { rotasConvidados } from './rotas-convidados.ts';
 import { rotasConvites } from './rotas-convites.ts';
+import { rotasEventos } from './rotas-eventos.ts';
 import { rotasPublicas } from './rotas-publicas.ts';
 import { rotasTurmas } from './rotas-turmas.ts';
 
@@ -19,21 +25,27 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Rotas da API, como "GET /api/eu". O teste de isolamento exige que todas estejam classificadas. */
     rotas: string[];
+    /** Nome do cookie de sessão. Com HTTPS, o prefixo __Host- impede que outro subdomínio o substitua. */
+    cookieSessao: string;
   }
 }
 
 export interface Opcoes {
   db: Banco;
   modo?: Modo;
+  /** Módulos ligados. Sem informar, valem os padrões do modo. */
+  modulos?: Modulo[];
   /** Exige HTTPS no cookie de sessão. */
   seguro?: boolean;
   /** Quantos proxies existem na frente do servidor. */
   proxies?: number;
   buscar?: BuscarCaixa;
+  /** Entrada com o Google. Sem isso, o botão não aparece. */
+  google?: ConfigGoogle | null;
   log?: boolean;
 }
 
-export async function criarApp({ db, modo = 'privado', seguro = false, proxies = 0, buscar = comMemoria(buscarResultado), log = false }: Opcoes) {
+export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', modo === 'publico'), seguro = false, proxies = 0, buscar = comMemoria(buscarResultado), google = null, log = false }: Opcoes) {
   const app = Fastify({
     logger: log ? { level: 'warn' } : false,
     // Só acredita no IP informado pelos proxies que realmente existem.
@@ -44,6 +56,7 @@ export async function criarApp({ db, modo = 'privado', seguro = false, proxies =
 
   const rotas: string[] = [];
   app.decorate('rotas', rotas);
+  app.decorate('cookieSessao', seguro ? '__Host-sessao' : 'sessao');
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) if (m !== 'HEAD' && r.url.startsWith('/api/')) rotas.push(`${m} ${r.url}`);
   });
@@ -63,6 +76,8 @@ export async function criarApp({ db, modo = 'privado', seguro = false, proxies =
   await app.register(cookie);
   await app.register(rateLimit, {
     max: 300, timeWindow: '1 minute',
+    // Imagens e fontes não contam: várias pessoas no mesmo Wi-Fi dividem um só IP.
+    allowList: (req) => !req.url.startsWith('/api/'),
     errorResponseBuilder: (_req, ctx) => Object.assign(new Error(`Muitas tentativas seguidas. Aguarde ${ctx.after.replace(/minutes?/, 'min').replace(/seconds?/, 's')} e tente de novo.`), { statusCode: ctx.statusCode }),
   });
 
@@ -70,6 +85,7 @@ export async function criarApp({ db, modo = 'privado', seguro = false, proxies =
 
   app.addHook('onRequest', async (req, reply) => {
     reply.header('X-Robots-Tag', 'noindex, nofollow');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     // Barra envios disparados por outros sites com o cookie do organizador.
     const origem = req.headers.origin;
@@ -83,6 +99,8 @@ export async function criarApp({ db, modo = 'privado', seguro = false, proxies =
     if (erro.validation) return reply.code(400).send({ erro: 'Confira os campos preenchidos.', detalhe: erro.message });
     if (erro.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ erro: 'O arquivo passa de 6 MB. Envie uma versão menor.' });
     if (erro.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') return reply.code(415).send({ erro: 'Envie uma foto (JPG, PNG ou WebP) ou um PDF.' });
+    // Caractere nulo: o PostgreSQL recusa, e o engano é de quem enviou.
+    if (erro.code === '22021' || erro.code === '22P05') return reply.code(400).send({ erro: 'O texto tem um caractere inválido. Apague e digite de novo.' });
     if (status >= 500 && !erro.status) {
       console.error(`${req.method} ${req.routeOptions.url ?? '?'} falhou:`, erro);
       return reply.code(500).send({ erro: 'Algo falhou no servidor. Tente de novo em instantes.' });
@@ -94,11 +112,18 @@ export async function criarApp({ db, modo = 'privado', seguro = false, proxies =
     await db.q('SELECT 1');
     return { ok: true };
   });
-  await app.register(rotasAuth, { db, modo, seguro });
-  await app.register(rotasTurmas, { db, modo });
-  await app.register(rotasConvites, { db, modo, seguro });
-  await app.register(rotasBoloes, { db, buscar });
-  await app.register(rotasPublicas, { db });
+  await app.register(rotasAuth, { db, modo, modulos, seguro });
+  await app.register(rotasContas, { db, modo, seguro, google });
+  await app.register(rotasTurmas, { db, modo, modulos });
+  await app.register(rotasConvites, { db, modo, modulos, seguro });
+  await app.register(rotasEventos, { db, modulos });
+  await app.register(rotasCampanhas, { db, modulos });
+  await app.register(rotasConvidados, { db, modulos });
+  // Desligado, o módulo Bolões não tem nem rotas nem links.
+  if (modulos.includes('boloes')) {
+    await app.register(rotasBoloes, { db, buscar });
+    await app.register(rotasPublicas, { db });
+  }
 
   const dist = fileURLToPath(new URL('../dist/', import.meta.url));
   if (existsSync(dist)) {

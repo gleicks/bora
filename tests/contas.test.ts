@@ -69,6 +69,25 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
   const contato = (await pessoa(turma, 'Contato')).id;
   const convite = (await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {})).id;
 
+  const novoEvento = { titulo: 'E', em: daqui(48), incluirTodos: true };
+  const criar = async (corpo: object) => (await ok(dono, 'POST', `/api/turmas/${turma}/eventos`, { ...novoEvento, ...corpo })).id as string;
+  const e = await criar({ modulo: 'churrasco' });
+  await ok(dono, 'POST', `/api/eventos/${e}/itens`, { itens: [{ nome: 'Gelo' }] });
+  const c = (await ok(dono, 'GET', `/api/eventos/${e}`)).convidados.find((x: any) => x.pessoaId === contato);
+  const ev = await ok(dono, 'POST', `/api/eventos/${e}/despesas`, { convidadoId: c.id, descricao: 'Gelo', valor: 100 });
+  const amigo = await criar({ modulo: 'amigo' });
+  const [a1, a2] = (await ok(dono, 'GET', `/api/eventos/${amigo}`)).convidados;
+  const restricao = (await ok(dono, 'POST', `/api/eventos/${amigo}/restricoes`, { deId: a1.id, paraId: a2.id })).restricoesSorteio[0].id;
+  const festa = await criar({ modulo: 'festa', homenageadoId: contato });
+  const presente = (await ok(dono, 'POST', `/api/eventos/${festa}/presentes`, { nome: 'Livro' })).presentes[0].id;
+  const vaquinha = await criar({ modulo: 'vaquinha', homenageadoId: contato, pixTipo: 'email', pixChave: 'a@b.co', pixTitular: 'A' });
+  const contribuinte = (await ok(dono, 'GET', `/api/eventos/${vaquinha}`)).convidados[0].token;
+  let pg = (await ok('', 'POST', `/api/publico/convidado/${contribuinte}/contribuicao`, { valor: 100 })).devo[0];
+  pg = (await ok('', 'POST', `/api/publico/convidado/${contribuinte}/pagamentos/${pg.id}/comprovante`, PNG, { tipo: 'image/png' })).devo[0];
+  const campanha = { nome: 'K', mestreId: contato, inicio: daqui(48), frequencia: 'semanal' };
+  const k = (await ok(dono, 'POST', `/api/turmas/${turma}/campanhas`, { ...campanha, jogadorIds: [] })).id;
+  const jogador = (await ok(dono, 'GET', `/api/campanhas/${k}`)).jogadores[0].id;
+
   // [endereço, corpo, o que o membro recebe]
   const DE_TURMA: Record<string, [string, unknown, number]> = {
     'GET /api/turmas/:id': [turma, undefined, 200],
@@ -101,11 +120,51 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
     'DELETE /api/jogos/:id': [x.jogos[0].id, undefined, 403],
     'GET /api/arquivos/:id': [x.bilhetes[0].id, undefined, 403],
     'DELETE /api/arquivos/:id': [x.bilhetes[0].id, undefined, 403],
+    'PUT /api/pessoas/:id/aniversario': [contato, { dia: 1, mes: 1, ano: null }, 403],
+    'POST /api/turmas/:id/eventos': [turma, { ...novoEvento, modulo: 'almoco' }, 200],
+    'GET /api/eventos/:id': [e, undefined, 403],
+    'PUT /api/eventos/:id': [e, { titulo: 'X', em: daqui(5) }, 403],
+    'DELETE /api/eventos/:id': [e, undefined, 403],
+    'POST /api/eventos/:id/situacao': [e, { status: 'encerrado' }, 403],
+    'POST /api/eventos/:id/convidados': [e, { pessoaIds: [contato] }, 403],
+    'POST /api/eventos/:id/novo-link': [e, undefined, 403],
+    'POST /api/eventos/:id/repetir': [e, { titulo: 'X', em: daqui(5) }, 403],
+    'POST /api/convidados/:id/novo-link': [c.id, undefined, 403],
+    'POST /api/jogadores/:id/novo-link': [jogador, undefined, 403],
+    'POST /api/boloes/:id/novo-link': [b, undefined, 403],
+    'POST /api/participacoes/:id/novo-link': [p, undefined, 403],
+    'PUT /api/convidados/:id/presenca': [c.id, { resposta: 'vou' }, 403],
+    'PUT /api/convidados/:id/divide': [c.id, { divide: false }, 403],
+    'PUT /api/convidados/:id/pix': [c.id, { pixTipo: '' }, 403],
+    'DELETE /api/convidados/:id': [c.id, undefined, 403],
+    'POST /api/eventos/:id/itens': [e, { itens: [{ nome: 'X' }] }, 403],
+    'PUT /api/itens/:id': [ev.itens[0].id, { responsavelId: null }, 403],
+    'DELETE /api/itens/:id': [ev.itens[0].id, undefined, 403],
+    'POST /api/eventos/:id/despesas': [e, { convidadoId: c.id, descricao: 'X', valor: 1 }, 403],
+    'DELETE /api/despesas/:id': [ev.despesas[0].id, undefined, 403],
+    'POST /api/eventos/:id/contas': [e, { fechar: true }, 403],
+    'POST /api/pagamentos/:id': [pg.id, { acao: 'confirmar' }, 403],
+    'GET /api/anexos/:id': [pg.comprovantes[0].id, undefined, 403],
+    'POST /api/eventos/:id/restricoes': [amigo, { deId: a1.id, paraId: a2.id }, 403],
+    'DELETE /api/restricoes/:id': [restricao, undefined, 403],
+    'POST /api/eventos/:id/sorteio': [amigo, undefined, 403],
+    'DELETE /api/eventos/:id/sorteio': [amigo, undefined, 403],
+    'POST /api/eventos/:id/presentes': [festa, { nome: 'X' }, 403],
+    'DELETE /api/presentes/:id': [presente, undefined, 403],
+    'PUT /api/eventos/:id/resumo': [e, { resumo: 'X' }, 403],
+    'POST /api/turmas/:id/campanhas': [turma, { ...campanha, jogadorIds: [] }, 200],
+    'GET /api/campanhas/:id': [k, undefined, 403],
+    'PUT /api/campanhas/:id': [k, campanha, 403],
+    'POST /api/campanhas/:id/situacao': [k, { status: 'encerrada' }, 403],
+    'POST /api/campanhas/:id/sessoes': [k, { em: daqui(99) }, 403],
+    'POST /api/campanhas/:id/jogadores': [k, { pessoaIds: [contato] }, 403],
+    'PUT /api/jogadores/:id': [jogador, { personagem: 'X' }, 403],
+    'DELETE /api/jogadores/:id': [jogador, undefined, 403],
   };
   // Não devolvem dados de uma turma escolhida pelo endereço: dependem da própria conta ou de um link secreto.
   const SEM_TURMA = [
-    'GET /api/saude', 'POST /api/login', 'POST /api/logout', 'GET /api/eu', 'POST /api/senha', 'POST /api/organizador',
-    'GET /api/contas', 'POST /api/contas/:id/link-senha', 'GET /api/inicio', 'POST /api/turmas', 'POST /api/convites/:token/aceitar',
+    'GET /api/saude', 'POST /api/login', 'POST /api/logout', 'GET /api/eu', 'PUT /api/eu', 'POST /api/sair-de-todos', 'POST /api/senha', 'POST /api/organizador',
+    'GET /api/contas', 'POST /api/contas/:id/aprovar', 'DELETE /api/contas/:id', 'GET /api/google/ligar', 'DELETE /api/google', 'POST /api/contas/:id/link-senha', 'GET /api/inicio', 'POST /api/turmas', 'POST /api/convites/:token/aceitar',
     'GET /api/loterias', 'GET /api/loterias/:loteria/proximo', 'GET /api/loterias/:loteria/resultado', 'GET /api/loterias/:loteria/resultado/:concurso',
   ];
   const novas = privado.rotas.filter((r) => !DE_TURMA[r] && !SEM_TURMA.includes(r) && !r.includes(' /api/publico/'));
@@ -120,7 +179,8 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
     assert.equal(fora.status, 404, `${rota} com conta de fora: ${JSON.stringify(fora.corpo)}`);
     assert.equal((await chamar(membro, metodo, url, corpo, { tipo })).status, doMembro, `${rota} com membro`);
   }
-  assert.equal((await ok(deFora, 'GET', '/api/inicio')).boloes.length, 0);
+  const deForaVe = await ok(deFora, 'GET', '/api/inicio');
+  assert.deepEqual([deForaVe.boloes, deForaVe.eventos], [[], []]);
 });
 
 test('membro não vê contatos nem Pix, e organiza o evento que criou', async () => {

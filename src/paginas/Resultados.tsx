@@ -55,7 +55,7 @@ export function CartaoResultado({ loteria, resultado: r }: ItemResultado) {
 export function Resultados() {
   const { dados, erro, recarregar } = useDados<ItemResultado[]>('/api/loterias');
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="text-3xl">Resultados</h1>
       <p className="mt-1 mb-6 text-lapis">Último concurso de cada loteria.</p>
       {!dados ? <Carregando erro={erro} tentar={recarregar} />
@@ -83,7 +83,7 @@ function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
   return (
     <>
       <header style={{ background: l.cor, color: l.corTexto }}>
-        <div className="mx-auto max-w-5xl px-4 pt-3 pb-8">
+        <div className="mx-auto max-w-6xl px-4 pt-3 pb-8">
           <Link to="/resultados" className="mb-4 inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> Resultados</Link>
           <div className="flex items-center gap-4">
             <Trevo loteria={l.id} tamanho={56} fundo={l.cor} />
@@ -92,7 +92,7 @@ function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
           {r && <div className="mt-6"><Dezenas l={l} r={r} naFaixa /></div>}
         </div>
       </header>
-      <main className="mx-auto max-w-5xl space-y-4 px-4 py-6">
+      <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <form key={concurso} onSubmit={buscar} className="flex items-end gap-2">
             <div className="w-36"><Campo rotulo="Concurso"><input className="campo" name="concurso" inputMode="numeric" pattern="[1-9][0-9]{0,4}" title="Só o número do concurso" defaultValue={r?.concurso ?? concurso} required /></Campo></div>

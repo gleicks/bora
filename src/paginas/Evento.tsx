@@ -1,0 +1,445 @@
+import { ArrowLeft, CopyPlus, Link2, MessageCircle, Pencil, Plus, Trash2, UserRound } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import type { EventoGestao } from '../../server/eventos.ts';
+import { CATEGORIAS, EVENTOS, moduloDe, type Categoria } from '../../shared/modulos.ts';
+import { api, useDados } from '../api.ts';
+import { centavos, diaHora, doCampo, linkWhatsApp, plural, reais } from '../formato.ts';
+import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
+import { Historico } from '../ui/bolao.tsx';
+import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
+import { useUsuario } from './Area.tsx';
+import type { DadosTurma } from './Turma.tsx';
+
+type Convidado = EventoGestao['convidados'][number];
+type Aba = 'pessoas' | 'itens' | 'contas' | 'sorteio' | 'presentes' | 'contribuicoes' | 'resumo' | 'historico';
+type Props = { e: EventoGestao; setDados: (e: EventoGestao) => void };
+
+const linkPessoal = (c: Convidado) => `${location.origin}/v/${c.token}`;
+function mensagem(e: EventoGestao, c: Convidado): string {
+  const oi = `Oi, ${c.nome.split(' ')[0]}!`;
+  const fim = `\n${linkPessoal(c)}\n\nEste link é só seu.`;
+  const devo = e.pagamentos.filter((p) => p.deId === c.id && p.situacao === 'pendente').reduce((t, p) => t + p.valor, 0);
+  if (e.modulo === 'vaquinha') return `${oi} Estamos juntando para o presente de ${e.homenageado}: ${e.titulo}. É surpresa! Para participar:${fim}`;
+  if (devo) return `${oi} As contas de ${e.titulo} foram fechadas, e a sua parte é de ${reais(devo)}. Veja como pagar:${fim}`;
+  if (e.sorteio.em && c.noSorteio) return `${oi} O sorteio de ${e.titulo} foi feito. Veja quem você tirou:${fim}`;
+  return `${oi} Bora? ${e.titulo}, ${diaHora(e.em)}${e.local && `, em ${e.local}`}. Responda se você vai:${fim}`;
+}
+
+/** Texto para colar na conversa da turma, com o que ainda falta resolver. */
+function resumoDoEvento(e: EventoGestao): string {
+  const nomes = (r: Convidado['resposta']) => e.convidados.filter((c) => c.resposta === r).map((c) => c.nome.split(' ')[0] + (acompanhantes(c) && ` (mais ${acompanhantes(c)})`)).join(', ');
+  const soltos = e.itens.filter((i) => !i.responsavelId).map((i) => i.nome + (i.quantidade && ` (${i.quantidade})`)).join(', ');
+  const linha = (titulo: string, texto: string) => texto && `*${titulo}:* ${texto}`;
+  return [`*${e.titulo}*`, `${diaHora(e.em)}${e.local && `, em ${e.local}`}`, '', linha('Vão', nomes('vou')), linha('Talvez', nomes('talvez')), linha('Falta responder', nomes(null)), linha('Ninguém assumiu', soltos),
+    e.token && `\nVeja tudo: ${location.origin}/e/${e.token}`].filter((l, i) => l || i === 2).join('\n');
+}
+
+export function Evento() {
+  const { id } = useParams();
+  const { dados: e, setDados, erro, recarregar } = useDados<EventoGestao>(`/api/eventos/${id}`);
+  const [aba, setAba] = useState<Aba | null>(null);
+  const { setModulo } = useUsuario();
+  const tipo = e?.modulo;
+  useEffect(() => { setModulo(tipo ? moduloDe(tipo) : null); return () => setModulo(null); }, [tipo, setModulo]);
+  const [cancelando, setCancelando] = useState(false);
+  const copiar = useCopiar();
+  const [repetindo, setRepetindo] = useState(false);
+  const confirmar = useConfirmar();
+  const { ocupado, executar } = useAcao();
+  if (!e) return <Carregando erro={erro} tentar={recarregar} />;
+  const marcado = e.status === 'marcado';
+  const comItens = COM_ITENS.includes(e.modulo);
+  const vaquinha = e.modulo === 'vaquinha';
+  const atual = aba ?? 'pessoas';
+  const situacao = (status: string, sucesso: string) => executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/situacao`, { status })), sucesso);
+  const props = { e, setDados };
+  return (
+    <>
+      <FaixaEvento e={e}
+        topo={<>
+          <Link to={e.campanha ? `/campanhas/${e.campanha.id}` : `/turmas/${e.turmaId}`} className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> {e.campanha?.nome ?? e.turma}</Link>
+          {marcado && <Link to={`/eventos/${e.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
+        </>}
+        acoes={<>
+          {e.token && <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${e.titulo}, ${diaHora(e.em)}. Veja quem vai:\n${location.origin}/e/${e.token}`, 'Link copiado. Cole na conversa da turma.')}><Link2 size={18} aria-hidden /> Copiar link do evento</button>}
+          {e.meuToken && <Link className={`botao ${e.token ? 'botao-faixa' : 'botao-faixa-cheio'}`} to={`/v/${e.meuToken}`} state={{ app: true, gerir: `/eventos/${e.id}` }}><UserRound size={18} aria-hidden /> Minha página</Link>}
+          {marcado && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Encerrar?', texto: 'As respostas e a lista param de mudar. Os pagamentos continuam funcionando, e dá para reabrir.', acao: 'Encerrar' })) void situacao('encerrado', 'Encerrado.'); }}>Encerrar</button>}
+          {(e.status === 'encerrado' || (e.status === 'cancelado' && !e.campanha)) && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={() => void situacao('marcado', 'Reaberto.')}>Reabrir</button>}
+        </>} />
+      <main className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
+        <div className="min-w-0 space-y-4">
+          <Abas rotulo="Seções do evento" atual={atual} trocar={setAba} abas={[
+            { id: 'pessoas', nome: 'Pessoas', conta: e.convidados.length },
+            ...(vaquinha ? [{ id: 'contribuicoes' as const, nome: 'Contribuições', conta: e.pagamentos.length }] : []),
+            ...(e.modulo === 'amigo' ? [{ id: 'sorteio' as const, nome: 'Sorteio' }] : []),
+            ...(comItens ? [{ id: 'itens' as const, nome: e.modulo === 'almoco' ? 'Cardápio' : 'Quem leva', conta: e.itens.length }, { id: 'contas' as const, nome: 'Contas' }] : []),
+            ...(e.modulo === 'festa' ? [{ id: 'presentes' as const, nome: 'Presentes', conta: e.presentes.length }] : []),
+            ...(e.campanha ? [{ id: 'resumo' as const, nome: 'Resumo' }] : []),
+            { id: 'historico', nome: 'Histórico' },
+          ]} />
+          {atual === 'pessoas' && <Pessoas {...props} />}
+          {atual === 'itens' && <Itens {...props} />}
+          {atual === 'contas' && <Contas {...props} />}
+          {atual === 'sorteio' && <Sorteio {...props} />}
+          {atual === 'presentes' && <Presentes {...props} />}
+          {atual === 'contribuicoes' && <Papel><h2 className="text-xl">Contribuições</h2><p className="mb-2 text-lapis">Só quem gere vê quanto cada um deu. Confira a entrada na conta antes de confirmar.</p>
+            {e.pagamentos.length ? <Pagamentos lista={e.pagamentos} url={(p) => `/api/pagamentos/${p}`} anexo={(a) => `/api/anexos/${a}`} setDados={setDados} travado={e.status === 'cancelado'} /> : <p>Ninguém informou um valor ainda. Envie o link pessoal de cada um.</p>}</Papel>}
+          {atual === 'resumo' && <Resumo {...props} />}
+          {atual === 'historico' && <Papel><h2 className="text-xl">Histórico</h2><p className="mb-4 text-lapis">Todos com o link veem estes registros.</p><Historico b={e} /></Papel>}
+        </div>
+        <div className="space-y-4">
+          {vaquinha ? <Meta e={e} /> : <QuemVai e={e} />}
+          <ListaCompras e={e} />
+          <ResumoContas e={e} />
+          {e.restricoes > 0 && !e.organiza && <Papel><p>{plural(e.restricoes, 'pessoa informou', 'pessoas informaram')} restrição alimentar. Só {e.organizador ?? 'quem criou o evento'} vê de quem é.</p></Papel>}
+          {e.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{e.recado}</p></Papel>}
+          {!e.campanha && <button type="button" className="botao w-full" onClick={() => setRepetindo(true)}><CopyPlus size={18} aria-hidden /> Repetir em outra data</button>}
+          {e.token && <TrocarLink url={`/api/eventos/${e.id}/novo-link`} de="do evento" texto="Trocar link do evento" pronto={setDados} className="botao w-full" />}
+          {marcado && <button type="button" className="botao botao-perigo w-full" onClick={() => setCancelando(true)}>Cancelar {e.campanha ? 'sessão' : vaquinha ? 'vaquinha' : 'evento'}</button>}
+        </div>
+      </main>
+      {repetindo && <Repetir e={e} aoFechar={() => setRepetindo(false)} />}
+      {cancelando && <Cancelar {...props} aoFechar={() => setCancelando(false)} />}
+    </>
+  );
+}
+
+function Repetir({ e, aoFechar }: { e: EventoGestao; aoFechar: () => void }) {
+  const ir = useNavigate();
+  const { ocupado, executar } = useAcao();
+  return (
+    <Dialogo titulo="Repetir em outra data" aoFechar={aoFechar}>
+      <form className="space-y-4" onSubmit={(ev) => { ev.preventDefault(); const f = new FormData(ev.currentTarget); void executar(async () => { const { id } = await api('POST', `/api/eventos/${e.id}/repetir`, { titulo: f.get('titulo'), em: doCampo(String(f.get('em'))) }); aoFechar(); await ir(`/eventos/${id}`); }, 'Evento criado.'); }}>
+        <p>Cria um evento novo com as mesmas pessoas{COM_ITENS.includes(e.modulo) && ' e a mesma lista'}. As respostas começam em branco, e este continua como está.</p>
+        <Campo rotulo="Nome"><input className="campo" name="titulo" defaultValue={e.titulo} maxLength={80} required /></Campo>
+        <Campo rotulo="Data e hora" dica="Horário de Brasília."><input className="campo" type="datetime-local" name="em" required data-foco /></Campo>
+        <button className="botao botao-principal w-full" disabled={ocupado}>Criar evento</button>
+      </form>
+    </Dialogo>
+  );
+}
+
+// Pessoas
+
+function Pessoas({ e, setDados }: Props) {
+  const copiar = useCopiar();
+  const [incluindo, setIncluindo] = useState(false);
+  const [aberta, setAberta] = useState<string | null>(null);
+  const convidado = e.convidados.find((c) => c.id === aberta);
+  const marcado = e.status === 'marcado';
+  const ordem = (c: Convidado) => (c.resposta === null ? 0 : 1);
+  return (
+    <Papel>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl">{e.campanha ? 'Mesa' : 'Convidados'}</h2>
+        <div className="flex flex-wrap gap-2">
+          {marcado && e.modulo !== 'vaquinha' && e.convidados.length > 0 && <button type="button" className="botao botao-pequeno" onClick={() => void copiar(resumoDoEvento(e), 'Resumo copiado. Cole na conversa da turma.')}><MessageCircle size={18} aria-hidden /> Copiar resumo</button>}
+          {marcado && !e.campanha && <button type="button" className="botao botao-pequeno" onClick={() => setIncluindo(true)}><Plus size={18} aria-hidden /> Convidar</button>}
+        </div>
+      </div>
+      {!e.convidados.length && <p className="text-lapis">Ninguém na lista ainda. Convide as pessoas da turma para gerar o link de cada uma.</p>}
+      <ul className="divide-y divide-linha">
+        {[...e.convidados].sort((a, b) => ordem(a) - ordem(b)).map((c) => {
+          const chamar = e.status !== 'cancelado' && (e.modulo === 'vaquinha' ? !e.pagamentos.some((p) => p.deId === c.id) : c.resposta === null || (c.noSorteio && !c.viuSorteio) || e.pagamentos.some((p) => p.deId === c.id && p.situacao === 'pendente'));
+          return (
+            <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              <div className="min-w-40 flex-1">
+                <button type="button" className="py-1 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => setAberta(c.id)}>{c.nome}</button>
+                <p className="text-lapis empty:hidden">{[c.mestre && 'Mestre', c.personagem, acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_ITENS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
+                {c.restricao && <p className="text-[0.9375rem]"><strong>Restrição:</strong> {c.restricao}</p>}
+              </div>
+              {e.modulo !== 'vaquinha' && <Presenca resposta={c.resposta} />}
+              {chamar && (c.telefone ? <a className="botao botao-pequeno ml-auto" href={linkWhatsApp(c.telefone, mensagem(e, c))} target="_blank" rel="noreferrer" aria-label={`Chamar ${c.nome} no WhatsApp`}><MessageCircle size={18} aria-hidden /> Chamar</a>
+                : <button type="button" className="botao botao-pequeno ml-auto" aria-label={`Ver link de ${c.nome}`} onClick={() => setAberta(c.id)}>Ver link</button>)}
+            </li>
+          );
+        })}
+      </ul>
+      {incluindo && <Convidar e={e} setDados={setDados} aoFechar={() => setIncluindo(false)} />}
+      {convidado && <DialogoConvidado key={convidado.id} e={e} c={convidado} setDados={setDados} aoFechar={() => setAberta(null)} />}
+    </Papel>
+  );
+}
+
+function DialogoConvidado({ e, c, setDados, aoFechar }: Props & { c: Convidado; aoFechar: () => void }) {
+  const { ocupado, executar } = useAcao();
+  const copiar = useCopiar();
+  const [pix, setPix] = useState(false);
+  const comItens = COM_ITENS.includes(e.modulo);
+  const salvar = (metodo: string, caminho: string, corpo?: object) => api('PUT' === metodo ? 'PUT' : metodo, `/api/convidados/${c.id}${caminho}`, corpo).then(setDados);
+  if (pix) return <DialogoPix titulo={`Pix de ${c.nome}`} texto="Aparece para quem precisa pagar a esta pessoa no acerto." pix={c.pix} salvar={(x) => salvar('PUT', '/pix', x)} aoFechar={() => setPix(false)} />;
+  return (
+    <Dialogo titulo={c.nome} aoFechar={aoFechar}>
+      <div className="space-y-5">
+        {e.modulo !== 'vaquinha' && e.status === 'marcado' && !e.contas.fechadasEm && <ResponderPresenca modulo={e.modulo} propria={false} atual={c} enviar={(x) => salvar('PUT', '/presenca', x)} />}
+        {comItens && !e.contas.fechadasEm && e.status !== 'cancelado' && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={c.divide} disabled={ocupado} onChange={(ev) => { const divide = ev.target.checked; void executar(() => salvar('PUT', '/divide', { divide }), 'Divisão atualizada.'); }} /> Divide os gastos</label>}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {c.telefone && <a className="botao" target="_blank" rel="noreferrer" href={linkWhatsApp(c.telefone, mensagem(e, c))}><MessageCircle size={18} aria-hidden /> Abrir WhatsApp</a>}
+          <button type="button" className="botao" onClick={() => void copiar(linkPessoal(c), 'Link pessoal copiado. Envie só para esta pessoa.')}><Link2 size={18} aria-hidden /> Copiar link pessoal</button>
+          {!e.campanha && <TrocarLink url={`/api/convidados/${c.id}/novo-link`} de={`de ${c.nome}`} pronto={setDados} />}
+          {comItens && e.status !== 'cancelado' && <button type="button" className="botao" onClick={() => setPix(true)}>{c.pix ? 'Trocar chave Pix' : 'Informar chave Pix'}</button>}
+          {e.status === 'marcado' && !e.campanha && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await executar(() => salvar('DELETE', ''), `${c.nome} saiu da lista.`)) aoFechar(); }}>Tirar da lista</button>}
+        </div>
+        {e.modulo === 'amigo' && !c.temConta && <p className="text-[0.9375rem] text-lapis">Na primeira vez que abrir o par, a pessoa cria um PIN. Se alguém abrir antes dela, ela percebe.</p>}
+      </div>
+    </Dialogo>
+  );
+}
+
+function Convidar({ e, setDados, aoFechar }: Props & { aoFechar: () => void }) {
+  const { dados: g, erro } = useDados<DadosTurma>(`/api/turmas/${e.turmaId}`);
+  const { ocupado, executar } = useAcao();
+  const dentro = new Set(e.convidados.map((c) => c.pessoaId));
+  const livres = g?.pessoas.filter((p) => (p.ativo || p.temConta) && !dentro.has(p.id) && !(e.modulo === 'vaquinha' && p.id === e.homenageadoId)) ?? [];
+  return (
+    <Dialogo titulo="Convidar pessoas" aoFechar={aoFechar}>
+      {!g ? <p>{erro?.message ?? 'Carregando'}</p> : !livres.length ? <p>Todas as pessoas da turma já estão na lista. <Link className="link" to={`/turmas/${e.turmaId}`}>Cadastrar mais pessoas</Link></p>
+        : <EscolherPessoas pessoas={livres} acao="Convidar" ocupado={ocupado} enviar={async (pessoaIds) => { if (await executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/convidados`, { pessoaIds })), 'Lista atualizada.')) aoFechar(); }} />}
+    </Dialogo>
+  );
+}
+
+export function EscolherPessoas({ pessoas, acao, ocupado, enviar }: { pessoas: { id: string; nome: string }[]; acao: string; ocupado: boolean; enviar: (ids: string[]) => void }) {
+  const [marcados, setMarcados] = useState<string[]>([]);
+  return (
+    <form className="space-y-4" onSubmit={(ev) => { ev.preventDefault(); enviar(marcados); }}>
+      <ul className="max-h-72 overflow-y-auto rounded-xl border border-linha px-3">
+        {pessoas.map((p) => <li key={p.id}><label className="flex min-h-12 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={marcados.includes(p.id)} onChange={(ev) => setMarcados(ev.target.checked ? [...marcados, p.id] : marcados.filter((m) => m !== p.id))} /> {p.nome}</label></li>)}
+      </ul>
+      <button className="botao botao-principal w-full" disabled={ocupado || !marcados.length}>{acao} {marcados.length > 0 && marcados.length}</button>
+    </form>
+  );
+}
+
+// Itens
+
+const SUGESTOES: Partial<Record<string, string>> = { churrasco: 'Carvão, 5 kg\nGelo\nPão de alho', almoco: 'Lasanha\nSalada verde', festa: 'Bolo\nSalgadinhos, 100' };
+/** "Carvão, 5 kg" vira nome e quantidade. */
+const lerItens = (texto: string) => texto.split('\n').map((l) => { const [nome = '', ...q] = l.split(','); return { nome: nome.trim().slice(0, 80), quantidade: q.join(',').trim().slice(0, 40) }; }).filter((i) => i.nome);
+
+export function porCategoria<T extends { categoria: Categoria }>(itens: T[]): [Categoria, T[]][] {
+  return (Object.keys(CATEGORIAS) as Categoria[]).map((c) => [c, itens.filter((i) => i.categoria === c)] as [Categoria, T[]]).filter(([, l]) => l.length);
+}
+
+function Itens({ e, setDados }: Props) {
+  const { ocupado, executar } = useAcao();
+  const marcado = e.status === 'marcado';
+  const almoco = e.modulo === 'almoco';
+  async function incluir(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const form = ev.currentTarget;
+    const f = new FormData(form);
+    const itens = lerItens(String(f.get('itens'))).map((i) => ({ ...i, ...(almoco ? { categoria: f.get('categoria') } : {}) }));
+    if (await executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/itens`, { itens })), 'Lista atualizada.')) form.reset();
+  }
+  return (
+    <Papel>
+      <h2 className="text-xl">{almoco ? 'Cardápio' : 'Quem leva o quê'}</h2>
+      <p className="mb-3 text-lapis">Cada um assume o seu pelo link pessoal. Você também pode escolher o responsável.</p>
+      {porCategoria(e.itens).map(([cat, lista]) => (
+        <div key={cat} className="mb-4">
+          {almoco && <h3 className="text-lg">{CATEGORIAS[cat]}</h3>}
+          <ul className="divide-y divide-linha">
+            {lista.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                <p className="min-w-32 flex-1 [overflow-wrap:anywhere]"><span className="font-semibold">{i.nome}</span>{i.quantidade && <span className="text-lapis">, {i.quantidade}</span>}</p>
+                <select className="campo w-44!" aria-label={`Responsável por ${i.nome}`} value={i.responsavelId ?? ''} disabled={!marcado || ocupado} onChange={(ev) => { const responsavelId = ev.target.value || null; void executar(async () => setDados(await api('PUT', `/api/itens/${i.id}`, { responsavelId })), 'Responsável atualizado.'); }}>
+                  <option value="">Ninguém ainda</option>{e.convidados.filter((c) => c.resposta !== 'nao').map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                </select>
+                {marcado && <button type="button" className="botao-icone hover:text-falta!" aria-label={`Tirar ${i.nome} da lista`} disabled={ocupado} onClick={() => void executar(async () => setDados(await api('DELETE', `/api/itens/${i.id}`)), 'Item removido.')}><Trash2 size={18} /></button>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {marcado && (
+        <form onSubmit={incluir} className="space-y-3 border-t border-linha pt-4">
+          {almoco && <Campo rotulo="Parte do cardápio"><select className="campo" name="categoria">{Object.entries(CATEGORIAS).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}</select></Campo>}
+          <Campo rotulo="Incluir itens, um por linha" dica="A quantidade vem depois da vírgula e é opcional."><textarea className="campo min-h-24" name="itens" placeholder={SUGESTOES[e.modulo]} required /></Campo>
+          <button className="botao" disabled={ocupado}><Plus size={18} aria-hidden /> Incluir na lista</button>
+        </form>
+      )}
+    </Papel>
+  );
+}
+
+// Contas
+
+/** Campos de um gasto. `quem` aparece só para quem registra em nome dos outros. */
+export function FormDespesa({ enviar, quem }: { enviar: (c: { descricao: string; valor: number; convidadoId?: string }) => Promise<unknown>; quem?: ReactNode }) {
+  const avisar = useAviso();
+  const { ocupado, executar } = useAcao();
+  async function salvar(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const form = ev.currentTarget;
+    const f = new FormData(form);
+    const valor = centavos(String(f.get('valor')));
+    if (!valor) return avisar('Informe o valor no formato 120,50.', true);
+    if (await executar(() => enviar({ descricao: String(f.get('descricao')), valor, ...(quem ? { convidadoId: String(f.get('convidadoId')) } : {}) }), 'Gasto registrado.')) form.reset();
+  }
+  return (
+    <form onSubmit={salvar} className="space-y-3">
+      {quem}
+      <div className="grid gap-3 sm:grid-cols-[1fr_9rem]"><Campo rotulo="O que foi comprado"><input className="campo" name="descricao" maxLength={80} required /></Campo><Campo rotulo="Valor (R$)"><input className="campo" name="valor" inputMode="decimal" placeholder="120,50" required /></Campo></div>
+      <button className="botao" disabled={ocupado}><Plus size={18} aria-hidden /> Registrar gasto</button>
+    </form>
+  );
+}
+
+function Contas({ e, setDados }: Props) {
+  const { ocupado, executar } = useAcao();
+  const confirmar = useConfirmar();
+  const fechadas = Boolean(e.contas.fechadasEm);
+  const vale = e.status !== 'cancelado';
+  const mudar = (fechar: boolean, sucesso: string) => void executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/contas`, { fechar })), sucesso);
+  const semPix = [...new Set(e.pagamentos.filter((p) => p.paraId && !e.convidados.find((c) => c.id === p.paraId)?.pix).map((p) => p.para!))];
+  return (
+    <>
+      <Papel>
+        <h2 className="mb-2 text-xl">Gastos</h2>
+        {e.despesas.length ? (
+          <ul className="mb-4 divide-y divide-linha">
+            {e.despesas.map((d) => (
+              <li key={d.id} className="flex items-center gap-3 py-2.5">
+                <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-semibold">{d.descricao}</span><span className="block text-lapis">{d.quem} pagou</span></p>
+                <strong className="whitespace-nowrap">{reais(d.valor)}</strong>
+                {vale && !fechadas && <button type="button" className="botao-icone hover:text-falta!" aria-label={`Remover ${d.descricao}`} disabled={ocupado} onClick={() => void executar(async () => setDados(await api('DELETE', `/api/despesas/${d.id}`)), 'Gasto removido.')}><Trash2 size={18} /></button>}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mb-4 text-lapis">Nenhum gasto registrado. Cada um informa o seu pelo link pessoal, ou você registra aqui.</p>}
+        {vale && !fechadas && e.convidados.length > 0 && <div className="border-t border-linha pt-4"><FormDespesa enviar={async (c) => setDados(await api('POST', `/api/eventos/${e.id}/despesas`, c))}
+          quem={<Campo rotulo="Quem pagou"><select className="campo" name="convidadoId" required>{e.convidados.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></Campo>} /></div>}
+      </Papel>
+      {e.despesas.length > 0 && (
+        <Papel>
+          <h2 className="text-xl">{fechadas ? 'Acerto' : 'Como fica a divisão'}</h2>
+          {!fechadas ? (
+            <>
+              <p className="mb-2 text-lapis">Divide quem confirmou presença. Ao fechar, o BORA calcula as transferências e trava presenças e gastos.</p>
+              <ul className="mb-4 divide-y divide-linha">{e.convidados.filter((c) => c.parte || c.saldo).map((c) => <li key={c.id} className="flex justify-between gap-3 py-2"><span>{c.nome}<span className="block text-[0.9375rem] text-lapis">Parte de {reais(c.parte)}</span></span><strong className={`self-center ${c.saldo > 0 ? 'text-pago' : ''}`}>{c.saldo > 0 ? `Recebe ${reais(c.saldo)}` : c.saldo < 0 ? `Paga ${reais(-c.saldo)}` : 'Em dia'}</strong></li>)}</ul>
+              {vale && <button type="button" className="botao botao-principal" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Fechar as contas?', texto: `São ${reais(e.contas.total)} em ${plural(e.despesas.length, 'gasto', 'gastos')}. Presenças e gastos param de mudar. Dá para reabrir enquanto ninguém tiver pago.`, acao: 'Fechar contas' })) mudar(true, 'Contas fechadas.'); }}>Fechar contas</button>}
+            </>
+          ) : (
+            <>
+              <p className="mb-2 text-lapis">Quem recebe também pode confirmar pelo próprio link.</p>
+              {semPix.length > 0 && <p className="nota nota-alerta mb-2">Falta a chave Pix de {semPix.join(', ')}. A pessoa informa pelo link pessoal, ou você preenche em Pessoas.</p>}
+              {e.pagamentos.length ? <Pagamentos lista={e.pagamentos} url={(p) => `/api/pagamentos/${p}`} anexo={(a) => `/api/anexos/${a}`} setDados={setDados} travado={!vale} /> : <p>Ninguém precisa transferir nada.</p>}
+              {vale && e.pagamentos.every((p) => p.situacao === 'pendente') && <button type="button" className="botao mt-3" disabled={ocupado} onClick={() => mudar(false, 'Contas reabertas.')}>Reabrir contas</button>}
+            </>
+          )}
+        </Papel>
+      )}
+    </>
+  );
+}
+
+// Amigo secreto
+
+function Sorteio({ e, setDados }: Props) {
+  const { ocupado, executar } = useAcao();
+  const confirmar = useConfirmar();
+  const marcado = e.status === 'marcado';
+  const vao = e.convidados.filter((c) => c.resposta === 'vou');
+  const semResposta = e.convidados.filter((c) => c.resposta === null || c.resposta === 'talvez').length;
+  const sortear = (sucesso: string) => void executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/sorteio`)), sucesso);
+  const pessoas = (nome: string) => <select className="campo" name={nome} required defaultValue=""><option value="" disabled>Escolha</option>{e.convidados.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>;
+  if (e.sorteio.em) {
+    const viram = e.convidados.filter((c) => c.viuSorteio).length;
+    return (
+      <Papel>
+        <h2 className="text-xl">Sorteio feito em {diaHora(e.sorteio.em)}</h2>
+        <p className="mt-1">{viram} de {plural(e.convidados.filter((c) => c.noSorteio).length, 'pessoa já viu', 'pessoas já viram')} o par.{e.sorteio.numero > 1 && ` Este é o sorteio de número ${e.sorteio.numero}.`}</p>
+        <p className="nota mt-3">Os pares ficam cifrados, e nenhuma tela os mostra a quem organiza. Cada pessoa vê só o seu, com a conta ou com um PIN. Se alguém desistir, o BORA sorteia tudo de novo.</p>
+        {marcado && <button type="button" className="botao botao-perigo mt-4" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Desfazer o sorteio?', texto: 'Todos os pares deixam de valer, inclusive para quem já viu. Avise a turma.', acao: 'Desfazer sorteio' })) void executar(async () => setDados(await api('DELETE', `/api/eventos/${e.id}/sorteio`)), 'Sorteio desfeito.'); }}>Desfazer sorteio</button>}
+      </Papel>
+    );
+  }
+  return (
+    <>
+      <Papel>
+        <h2 className="text-xl">Sortear</h2>
+        <p className="mt-1 mb-4">Entram no sorteio as {plural(vao.length, 'pessoa confirmada', 'pessoas confirmadas')}.{semResposta > 0 && ` ${plural(semResposta, 'pessoa ainda não confirmou', 'pessoas ainda não confirmaram')} e ficaria de fora.`}</p>
+        {marcado && <button type="button" className="botao botao-principal" disabled={ocupado || vao.length < 3} onClick={async () => { if (!semResposta || await confirmar({ titulo: 'Sortear sem todas as respostas?', texto: `${plural(semResposta, 'pessoa fica', 'pessoas ficam')} de fora. Para incluir alguém depois, é preciso sortear de novo.`, acao: 'Sortear assim mesmo' })) sortear('Sorteio feito. Envie o link pessoal de cada um.'); }}>Sortear agora</button>}
+        {vao.length < 3 && <p className="mt-2 text-lapis">São necessárias pelo menos 3 pessoas confirmadas.</p>}
+      </Papel>
+      <Papel>
+        <h2 className="text-xl">Quem não pode tirar quem</h2>
+        <p className="mb-3 text-lapis">Como casais, ou o par do ano passado. Só quem gere o evento vê esta lista.</p>
+        <ul className="divide-y divide-linha">{e.restricoesSorteio.map((r) => <li key={r.id} className="flex items-center justify-between gap-3 py-2"><span><strong>{r.de}</strong> não tira <strong>{r.para}</strong></span><button type="button" className="botao-icone hover:text-falta!" aria-label={`Remover: ${r.de} não tira ${r.para}`} disabled={ocupado} onClick={() => void executar(async () => setDados(await api('DELETE', `/api/restricoes/${r.id}`)), 'Restrição removida.')}><Trash2 size={18} /></button></li>)}</ul>
+        {marcado && e.convidados.length > 1 && (
+          <form className="mt-3 space-y-3 border-t border-linha pt-4" onSubmit={async (ev) => { ev.preventDefault(); const form = ev.currentTarget; const f = new FormData(form); if (await executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/restricoes`, { deId: f.get('de'), paraId: f.get('para'), ambos: f.get('ambos') === 'on' })), 'Restrição incluída.')) form.reset(); }}>
+            <div className="grid gap-3 sm:grid-cols-2"><Campo rotulo="Esta pessoa">{pessoas('de')}</Campo><Campo rotulo="Não pode tirar">{pessoas('para')}</Campo></div>
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="ambos" className="size-5 accent-caneta" defaultChecked /> Vale para os dois lados</label>
+            <button className="botao" disabled={ocupado}><Plus size={18} aria-hidden /> Incluir restrição</button>
+          </form>
+        )}
+      </Papel>
+    </>
+  );
+}
+
+// Festa, sessão e cancelamento
+
+export function FormPresente({ enviar }: { enviar: (c: object) => Promise<unknown> }) {
+  const { ocupado, executar } = useAcao();
+  return (
+    <form className="space-y-3 border-t border-linha pt-4" onSubmit={async (ev) => { ev.preventDefault(); const form = ev.currentTarget; const f = new FormData(form); if (await executar(() => enviar({ nome: f.get('nome'), link: f.get('link') }), 'Presente incluído.')) form.reset(); }}>
+      <Campo rotulo="Presente"><input className="campo" name="nome" maxLength={100} required /></Campo>
+      <Campo rotulo="Link da loja (opcional)"><input className="campo" type="url" name="link" pattern="https?://.+" placeholder="https://" maxLength={500} /></Campo>
+      <button className="botao" disabled={ocupado}><Plus size={18} aria-hidden /> Incluir presente</button>
+    </form>
+  );
+}
+
+function Presentes({ e, setDados }: Props) {
+  const { ocupado, executar } = useAcao();
+  return (
+    <Papel>
+      <h2 className="text-xl">Lista de presentes</h2>
+      <p className="mb-3 text-lapis">{e.souHomenageado ? 'Os convidados reservam pelo link pessoal. As reservas não aparecem aqui, porque a festa é sua.' : `${e.homenageado} também pode montar a lista pelo link pessoal, e não vê as reservas.`}</p>
+      {e.souHomenageado && e.organiza && <p className="nota nota-alerta mb-3">Você tem os links pessoais dos convidados. Abrir um deles fora da sua conta mostraria as reservas.</p>}
+      <ul className="mb-3 divide-y divide-linha">
+        {e.presentes.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 py-2.5">
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-semibold">{p.link ? <a className="link" href={p.link} target="_blank" rel="noreferrer">{p.nome}</a> : p.nome}</span>
+              {p.reservado !== null && <span className="block text-lapis">{p.retirado ? `Saiu da lista, mas ${p.reservado} já tinha reservado` : p.reservado ? `Reservado por ${p.reservado}` : 'Livre'}</span>}</p>
+            {e.status === 'marcado' && <button type="button" className="botao-icone hover:text-falta!" aria-label={`Tirar ${p.nome} da lista`} disabled={ocupado} onClick={() => void executar(async () => setDados(await api('DELETE', `/api/presentes/${p.id}`)), 'Presente removido.')}><Trash2 size={18} /></button>}
+          </li>
+        ))}
+      </ul>
+      {e.status === 'marcado' && <FormPresente enviar={async (c) => setDados(await api('POST', `/api/eventos/${e.id}/presentes`, c))} />}
+    </Papel>
+  );
+}
+
+function Resumo({ e, setDados }: Props) {
+  const { ocupado, executar } = useAcao();
+  return (
+    <Papel>
+      <form className="space-y-3" onSubmit={(ev) => { ev.preventDefault(); const resumo = new FormData(ev.currentTarget).get('resumo'); void executar(async () => setDados(await api('PUT', `/api/eventos/${e.id}/resumo`, { resumo })), 'Resumo salvo.'); }}>
+        <Campo rotulo="Resumo da sessão" dica="Todos os jogadores leem este texto."><textarea className="campo min-h-56" name="resumo" defaultValue={e.resumo} maxLength={5000} disabled={e.status === 'cancelado'} /></Campo>
+        <button className="botao botao-principal" disabled={ocupado || e.status === 'cancelado'}>Salvar resumo</button>
+      </form>
+    </Papel>
+  );
+}
+
+function Cancelar({ e, setDados, aoFechar }: Props & { aoFechar: () => void }) {
+  const ir = useNavigate();
+  const { ocupado, executar } = useAcao();
+  const confirmar = useConfirmar();
+  const nome = e.campanha ? 'sessão' : EVENTOS[e.modulo].nome.toLowerCase();
+  const vazio = !e.campanha && !e.despesas.length && !e.pagamentos.length && !e.sorteio.numero;
+  return (
+    <Dialogo titulo={`Cancelar ${nome}`} aoFechar={aoFechar}>
+      <form className="space-y-4" onSubmit={async (ev) => { ev.preventDefault(); const motivo = new FormData(ev.currentTarget).get('motivo'); if (await executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/situacao`, { status: 'cancelado', motivo })), 'Cancelado.')) aoFechar(); }}>
+        <p>{e.campanha ? 'A sessão não volta depois.' : 'Dá para reabrir depois, se os planos mudarem.'}{e.pagamentos.length > 0 && ' A devolução do que já foi pago é feita por você.'} O motivo aparece para todos no histórico, mas ninguém recebe aviso automático.</p>
+        <Campo rotulo="Motivo"><input className="campo" name="motivo" minLength={3} maxLength={200} required data-foco /></Campo>
+        <button className="botao botao-perigo w-full" disabled={ocupado}>Cancelar {nome}</button>
+        {vazio && <button type="button" className="link min-h-11 w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Excluir este evento?', texto: 'Ele some por completo, inclusive para quem já tem o link.', acao: 'Excluir evento' })) void executar(async () => { await api('DELETE', `/api/eventos/${e.id}`); await ir(`/turmas/${e.turmaId}`, { replace: true }); }, 'Evento excluído.'); }}>Foi criado por engano? Excluir sem deixar registro</button>}
+      </form>
+    </Dialogo>
+  );
+}

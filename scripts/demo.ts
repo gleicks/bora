@@ -1,6 +1,7 @@
 import { criarApp } from '../server/app.ts';
 import { criarPrimeiroUsuario } from '../server/auth.ts';
 import { migrar } from '../server/db.ts';
+import { lerGoogle } from '../server/google.ts';
 import { bancoEmbutido } from './pglite.ts';
 
 /** Demonstração com dados fictícios em memória. Tudo some ao encerrar. */
@@ -8,7 +9,7 @@ const db = bancoEmbutido();
 await migrar(db);
 const conta = { nome: 'Marina Alves', email: 'demo@bora.local', senha: 'demonstracao' };
 await criarPrimeiroUsuario(db, conta);
-const app = await criarApp({ db });
+const app = await criarApp({ db, google: lerGoogle(process.env) });
 
 const login = await app.inject({ method: 'POST', url: '/api/login', payload: { email: conta.email, senha: conta.senha } });
 const cookie = String(login.headers['set-cookie']).split(';')[0]!;
@@ -21,7 +22,7 @@ const emHoras = (h: number) => new Date(Date.now() + h * 3600_000).toISOString()
 const IMAGEM = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 const { id: turma } = await api('POST', '/api/turmas', {
-  nome: 'Turma do Fim de Ano', descricao: 'Nossos bolões das datas comemorativas.',
+  nome: 'Turma do Fim de Ano', descricao: 'Churrascos, bolões e a mesa de RPG.',
   pixTipo: 'aleatoria', pixChave: '123e4567-e12b-12d1-a456-426655440000', pixTitular: 'Conta de Exemplo', pixCidade: 'Cambé',
 });
 await api('POST', `/api/turmas/${turma}/pessoas`, {
@@ -69,6 +70,82 @@ await api('POST', `/api/turmas/${turma}/boloes`, {
 }, undefined, cookieAmiga);
 const aberto = await api('POST', `/api/turmas/${turma}/convites`, {});
 
+// Um evento de cada módulo, em momentos diferentes.
+const id = (nome: string): string => pessoas.find((p: any) => p.nome.startsWith(nome)).id;
+const emDias = (d: number, hora: number) => { const x = new Date(Date.now() - 3 * 3600_000 + d * 86_400_000); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate(), hora + 3)).toISOString(); };
+async function marcar(corpo: object) {
+  const e = await api('POST', `/api/turmas/${turma}/eventos`, { incluirTodos: true, ...corpo });
+  const { convidados } = await api('GET', `/api/eventos/${e.id}`);
+  const de = (nome: string) => convidados.find((c: any) => c.nome.startsWith(nome));
+  return { id: e.id as string, de, falar: (nome: string, caminho: string, corpo: any, tipo?: string) => api('POST', `/api/publico/convidado/${de(nome).token}${caminho}`, corpo, tipo, '') };
+}
+const vai = { resposta: 'vou' };
+
+const churrasco = await marcar({ modulo: 'churrasco', titulo: 'Churrasco da virada', em: emDias(5, 12), local: 'Chácara do Bruno', recado: 'Tem piscina. Leve toalha.' });
+await churrasco.falar('Ana', '/presenca', { ...vai, adultos: 1, criancas: 2, semAlcool: 1 });
+await churrasco.falar('Bruno', '/presenca', vai);
+await churrasco.falar('Carla', '/presenca', { ...vai, semCarne: 1 });
+await churrasco.falar('Diego', '/presenca', { ...vai, adultos: 1 });
+await churrasco.falar('Elisa', '/presenca', { resposta: 'talvez' });
+await churrasco.falar('Heitor', '/presenca', { resposta: 'nao' });
+let e = await api('POST', `/api/eventos/${churrasco.id}/itens`, { itens: [{ nome: 'Carvão', quantidade: '5 kg' }, { nome: 'Gelo', quantidade: '3 sacos' }, { nome: 'Pão de alho' }, { nome: 'Caixa de som' }] });
+await churrasco.falar('Bruno', `/itens/${e.itens[0].id}`, { assumir: true });
+await churrasco.falar('Diego', `/itens/${e.itens[3].id}`, { assumir: true });
+await churrasco.falar('Bruno', '/despesas', { descricao: 'Carvão', valor: 6490 });
+
+const almoco = await marcar({ modulo: 'almoco', titulo: 'Almoço de confraternização', em: emDias(3, 13), local: 'Casa da Carla' });
+for (const n of ['Marina', 'Ana', 'Carla', 'Elisa', 'Fábio']) await almoco.falar(n, '/presenca', n === 'Fábio' ? { ...vai, criancas: 1 } : vai);
+await api('POST', `/api/eventos/${almoco.id}/itens`, { itens: [{ nome: 'Lasanha', categoria: 'prato' }, { nome: 'Salada verde', categoria: 'acompanhamento' }, { nome: 'Pudim', categoria: 'sobremesa' }] });
+await almoco.falar('Ana', '/restricao', { restricao: 'Alergia a camarão', consentimento: true });
+await almoco.falar('Carla', '/despesas', { descricao: 'Ingredientes da lasanha', valor: 18000 });
+await almoco.falar('Elisa', '/despesas', { descricao: 'Bebidas', valor: 9000 });
+await almoco.falar('Carla', '/pix', { pixTipo: 'email', pixChave: 'carla@bora.local', pixTitular: 'Carla de Exemplo', pixCidade: 'Cambé' });
+e = await api('POST', `/api/eventos/${almoco.id}/contas`, { fechar: true });
+const doFabio = e.pagamentos.find((p: any) => p.de === 'Fábio Lins');
+await almoco.falar('Fábio', `/pagamentos/${doFabio.id}/comprovante`, IMAGEM, 'image/png');
+// Só agora o almoço vai para o passado: depois que o evento começa, o convidado não responde mais.
+await db.q('UPDATE eventos SET em = $2 WHERE id = $1', [almoco.id, emDias(-3, 13)]);
+
+const amigo = await marcar({ modulo: 'amigo', titulo: 'Amigo secreto de Reis', em: emDias(14, 19), local: 'Casa da Marina', precoMin: 5000, precoMax: 10000 });
+for (const n of ['Marina', 'Ana', 'Bruno', 'Carla', 'Diego', 'Gabi']) await amigo.falar(n, '/presenca', vai);
+await amigo.falar('Ana', '/desejos', { desejos: 'Livros de receita ou uma planta fácil de cuidar.' });
+await amigo.falar('Bruno', '/desejos', { desejos: 'Café em grãos.' });
+await api('POST', `/api/eventos/${amigo.id}/restricoes`, { deId: amigo.de('Ana').id, paraId: amigo.de('Bruno').id, ambos: true });
+await api('POST', `/api/eventos/${amigo.id}/sorteio`);
+
+for (const [nome, dias] of [['Elisa', 9], ['Marina', 21], ['Diego', 25]] as const) {
+  const d = new Date(emDias(dias, 12));
+  await api('PUT', `/api/pessoas/${id(nome)}/aniversario`, { dia: d.getUTCDate(), mes: d.getUTCMonth() + 1, ano: null });
+}
+const festa = await marcar({ modulo: 'festa', titulo: 'Aniversário da Elisa', em: emDias(9, 18), local: 'Salão do prédio', homenageadoId: id('Elisa') });
+e = await festa.falar('Elisa', '/presentes', { nome: 'Vaso de cerâmica' });
+await festa.falar('Elisa', '/presentes', { nome: 'Jogo de tabuleiro para quatro pessoas' });
+await festa.falar('Ana', `/presentes/${e.presentes[0].id}`, { reservar: true });
+await festa.falar('Ana', '/presenca', vai);
+await api('POST', `/api/eventos/${festa.id}/itens`, { itens: [{ nome: 'Bolo' }, { nome: 'Salgadinhos', quantidade: '100' }] });
+
+const vaquinha = await marcar({ modulo: 'vaquinha', titulo: 'Bicicleta para a Elisa', em: emDias(9, 12), homenageadoId: id('Elisa'), meta: 90000, sugerido: 10000, pixTipo: 'email', pixChave: 'marina@bora.local', pixTitular: 'Marina de Exemplo', pixCidade: 'Cambé' });
+for (const [nome, valor] of [['Ana', 10000], ['Bruno', 15000], ['Carla', 10000]] as const) {
+  const { devo } = await vaquinha.falar(nome, '/contribuicao', { valor });
+  await vaquinha.falar(nome, `/pagamentos/${devo[0].id}/comprovante`, IMAGEM, 'image/png');
+  if (nome !== 'Carla') await api('POST', `/api/pagamentos/${devo[0].id}`, { acao: 'confirmar' });
+}
+
+const { id: campanha } = await api('POST', `/api/turmas/${turma}/campanhas`, {
+  nome: 'A Mina Perdida', sistema: 'D&D', mestreId: id('Gabi'), local: 'Casa da Gabi', inicio: emDias(3, 19), frequencia: 'quinzenal', minimo: 3, jogadorIds: ['Marina', 'Bruno', 'Diego', 'Heitor'].map(id),
+});
+let k = await api('GET', `/api/campanhas/${campanha}`);
+const jogador = (nome: string) => k.jogadores.find((j: any) => j.nome.startsWith(nome));
+for (const [nome, personagem] of [['Bruno', 'Thorin, anão guerreiro'], ['Diego', 'Lyra, elfa maga'], ['Heitor', 'Pip, halfling ladino']] as const) await api('POST', `/api/publico/jogador/${jogador(nome).token}/personagem`, { personagem });
+for (const nome of ['Gabi', 'Bruno', 'Diego']) await api('POST', `/api/publico/jogador/${jogador(nome).token}/sessoes/${k.sessoes[0].id}/presenca`, vai);
+k = await api('POST', `/api/campanhas/${campanha}/sessoes`, { em: emDias(1, 20) });
+const passada = k.sessoes[0].id;
+await db.q(`UPDATE eventos SET em = now() - interval '11 days' WHERE id = $1`, [passada]);
+await api('POST', `/api/publico/jogador/${jogador('Gabi').token}/sessoes/${passada}/resumo`, { resumo: 'O grupo encontrou a entrada da mina e fez um acordo com os goblins da ponte.' });
+
+// Um pedido de conta feito pela tela de entrada, para o dono responder em Conta.
+await api('POST', '/api/publico/conta', { nome: 'Igor Paiva', email: 'igor@bora.local', senha: 'demonstracao' }, undefined, '');
+
 b = await api('GET', `/api/boloes/${virada.id}`);
 const porta = Number(process.env.PORT ?? 3000);
 await app.listen({ host: '127.0.0.1', port: porta });
@@ -82,4 +159,12 @@ Demonstração no ar, com dados fictícios que somem ao encerrar (Ctrl+C).
   Convite aberto   ${base}/convite/${aberto.token}
   Link da turma    ${base}/b/${b.token}
   Link de um amigo ${base}/p/${b.participacoes.find((p: any) => p.nome === 'Fábio Lins').token}
+
+  Links pessoais, que abrem sem conta:
+  Churrasco        ${base}/v/${churrasco.de('Fábio').token}
+  Almoço, a pagar  ${base}/v/${almoco.de('Ana').token}
+  Amigo secreto    ${base}/v/${amigo.de('Ana').token}
+  Aniversariante   ${base}/v/${festa.de('Elisa').token}
+  Vaquinha         ${base}/v/${vaquinha.de('Diego').token}
+  Jogador de RPG   ${base}/m/${jogador('Heitor').token}
 `);

@@ -1,14 +1,27 @@
+import { lerModulos } from '../shared/modulos.ts';
 import type { Modo } from './acesso.ts';
 import { criarApp } from './app.ts';
 import { criarPrimeiroUsuario } from './auth.ts';
+import { manterSessoes } from './campanhas.ts';
+import { lerGoogle } from './google.ts';
 import { bancoPostgres, migrar } from './db.ts';
 
-const { ADMIN_NOME = 'Organizador', ADMIN_EMAIL, ADMIN_PASSWORD, PORT = '3000', PROXIES = '1', COOKIE_SEGURO = 'sim', MODO = 'privado' } = process.env;
+const { ADMIN_NOME = 'Organizador', ADMIN_EMAIL, ADMIN_PASSWORD, PORT = '3000', PROXIES = '1', COOKIE_SEGURO = 'sim', MODO = 'privado', MODULOS } = process.env;
 
 if (MODO !== 'privado') {
   console.error(MODO === 'publico'
-    ? 'MODO=publico ainda não está pronto: faltam a confirmação de e-mail e as regras do site. Use MODO=privado.'
+    ? 'MODO=publico ainda não está liberado: faltam a confirmação de e-mail e as regras do site. Use MODO=privado.'
     : `MODO=${MODO} não existe. Use privado.`);
+  process.exit(1);
+}
+
+let modulos: ReturnType<typeof lerModulos>;
+let google: ReturnType<typeof lerGoogle>;
+try {
+  google = lerGoogle(process.env);
+  modulos = lerModulos(MODULOS, false);
+} catch (e) {
+  console.error((e as Error).message);
   process.exit(1);
 }
 
@@ -20,12 +33,18 @@ if (ADMIN_EMAIL && ADMIN_PASSWORD) {
   console.warn('Ainda não há conta do dono do servidor. Defina ADMIN_EMAIL e ADMIN_PASSWORD e reinicie.');
 }
 
-const app = await criarApp({ db, modo: MODO as Modo, seguro: COOKIE_SEGURO !== 'nao', proxies: Number(PROXIES), log: true });
+const app = await criarApp({ db, modo: MODO as Modo, modulos, google, seguro: COOKIE_SEGURO !== 'nao', proxies: Number(PROXIES), log: true });
 await app.listen({ host: '0.0.0.0', port: Number(PORT) });
 console.log(`BORA no ar na porta ${PORT}.`);
 
+// As sessões de RPG que passam dão lugar a novas, sem depender de alguém abrir a campanha.
+const manter = () => manterSessoes(db).catch((e) => console.error('Não foi possível criar as próximas sessões de RPG:', e));
+void manter();
+const relogio = setInterval(manter, 6 * 3600_000);
+
 for (const sinal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(sinal, async () => {
+    clearInterval(relogio);
     await app.close();
     await db.fechar();
     process.exit(0);

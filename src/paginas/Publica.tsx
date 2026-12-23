@@ -28,11 +28,11 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
   const pagos = b.participacoes.filter((p) => p.pagamento === 'pago').length;
   return (
     <>
-      <div className="border-b border-linha bg-papel"><div className="mx-auto flex min-h-14 max-w-5xl items-center px-4"><Marca /></div></div>
+      <div className="border-b border-linha bg-papel"><div className="mx-auto flex min-h-14 max-w-6xl items-center px-4"><Marca /></div></div>
       <FaixaBolao b={b} topo={veioDoApp
-        ? <Link to="/" className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> Início</Link>
+        ? <Link to="/boloes" className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> Bolões</Link>
         : <span className="font-semibold">{b.turma}</span>} />
-      <main className="mx-auto grid max-w-5xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
+      <main className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
           {b.eu && <MinhaParte b={b} eu={b.eu} url={url} setDados={setDados} />}
           {b.recado && <Papel><h2 className="mb-1 text-xl">Recado do organizador</h2><p className="whitespace-pre-line">{b.recado}</p></Papel>}
@@ -62,7 +62,7 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
           <Papel><details><summary className="min-h-8 text-xl font-bold">Histórico do bolão</summary><div className="mt-3"><Historico b={b} /></div></details></Papel>
         </div>
       </main>
-      <footer className="mx-auto max-w-5xl px-4 pb-10 text-[0.9375rem] text-lapis">Registro interno da turma, sem vínculo com a Caixa. A aposta que vale é a do bilhete oficial.</footer>
+      <footer className="mx-auto max-w-6xl px-4 pb-10 text-[0.9375rem] text-lapis">Registro interno da turma, sem vínculo com a Caixa. A aposta que vale é a do bilhete oficial.</footer>
     </>
   );
 }

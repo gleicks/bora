@@ -1,0 +1,66 @@
+import type { Consulta, Linha } from './db.ts';
+import { novoToken } from './auth.ts';
+import { nomePublico } from './boloes.ts';
+import { Aviso, naoEncontrado } from './erros.ts';
+import { anotar, type Resposta } from './eventos.ts';
+import { refazerSorteio } from './sorteio.ts';
+
+export interface CorpoPresenca { resposta: Resposta; adultos?: number; criancas?: number; semCarne?: number; semAlcool?: number }
+const DIZ: Record<Resposta, string> = { vou: 'vai', talvez: 'talvez vá', nao: 'não vai' };
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Registra a presença. `propria` é falso quando quem gere responde no lugar da pessoa. */
+export async function responder(q: Consulta, chave: Buffer, evento: Linha, convidadoId: string, c: CorpoPresenca, autor: string, propria: boolean) {
+  const [antes] = await q('SELECT c.*, p.nome FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id WHERE c.id = $1 AND c.evento_id = $2', [convidadoId, evento.id]);
+  if (!antes) throw naoEncontrado('Convidado');
+  if (evento.modulo === 'vaquinha') throw new Aviso('A vaquinha não tem lista de presença.', 409);
+  if (evento.contas_em) throw new Aviso('As contas já foram fechadas com as presenças atuais. Peça ao organizador para reabrir.', 409);
+  if (propria && evento.responder_ate && new Date(evento.responder_ate) < new Date()) throw new Aviso('O prazo para responder terminou. Fale com o organizador.', 409);
+  // Depois do evento, mudar a própria resposta seria um jeito de sair da conta.
+  if (propria && new Date(evento.em) < new Date()) throw new Aviso('O evento já começou. Para mudar a resposta, fale com o organizador.', 409);
+  if (evento.sorteio_em && c.resposta === 'vou' && !antes.tirou) throw new Aviso('O sorteio já foi feito sem esta pessoa. Para ela entrar, desfaça o sorteio, confirme a presença e sorteie de novo.', 409);
+  const vai = c.resposta !== 'nao';
+  const leva = vai && ['churrasco', 'almoco', 'festa'].includes(evento.modulo);
+  const adultos = leva ? c.adultos ?? antes.adultos : 0;
+  const criancas = leva ? c.criancas ?? antes.criancas : 0;
+  const total = 1 + adultos + criancas;
+  await q('UPDATE convidados SET resposta = $2, adultos = $3, criancas = $4, sem_carne = $5, sem_alcool = $6 WHERE id = $1',
+    [antes.id, c.resposta, adultos, criancas, leva ? Math.min(c.semCarne ?? antes.sem_carne, total) : 0, leva ? Math.min(c.semAlcool ?? antes.sem_alcool, 1 + adultos) : 0]);
+  if (antes.resposta !== c.resposta || antes.adultos !== adultos || antes.criancas !== criancas) {
+    const com = [adultos && plural(adultos, 'adulto', 'adultos'), criancas && plural(criancas, 'criança', 'crianças')].filter(Boolean).join(' e ');
+    await anotar(q, evento.id, autor, `${nomePublico(antes.nome)} ${DIZ[c.resposta]}${com ? `, com mais ${com}` : ''}.`);
+  }
+  if (!vai) {
+    const soltos = await q('UPDATE itens SET responsavel_id = NULL WHERE responsavel_id = $1 RETURNING nome', [antes.id]);
+    if (soltos.length) await anotar(q, evento.id, autor, `Ficou sem responsável: ${soltos.map((i) => i.nome).join(', ')}.`);
+  }
+  if (antes.tirou && c.resposta !== 'vou') await refazerSorteio(q, chave, evento, autor);
+}
+
+/** Convida pessoas da turma. Quem já está no evento é ignorado. O aniversariante nunca entra na vaquinha dele. */
+export async function convidarPessoas(q: Consulta, evento: Linha, pessoaIds: string[] | 'ativas', autor: string): Promise<number> {
+  const pessoas = await q(`SELECT id, nome FROM pessoas WHERE ${pessoaIds === 'ativas' ? 'ativo AND $1::uuid[] IS NULL' : 'id = ANY($1::uuid[])'}
+    AND id NOT IN (SELECT pessoa_id FROM convidados WHERE evento_id = $2) AND ($3::uuid IS NULL OR id <> $3)`,
+    [pessoaIds === 'ativas' ? null : pessoaIds, evento.id, evento.modulo === 'vaquinha' ? evento.homenageado_id : null]);
+  // O aniversariante vem na própria festa sem dividir a conta. Quem organiza pode mudar.
+  for (const p of pessoas) {
+    const dele = evento.modulo === 'festa' && p.id === evento.homenageado_id;
+    await q('INSERT INTO convidados (evento_id, pessoa_id, token, divide, resposta) VALUES ($1, $2, $3, $4, $5)', [evento.id, p.id, novoToken(), !dele, dele ? 'vou' : null]);
+  }
+  if (pessoas.length) await anotar(q, evento.id, autor, `Convidou ${pessoas.length > 5 ? plural(pessoas.length, 'pessoa', 'pessoas') : pessoas.map((p) => nomePublico(p.nome)).join(', ')}.`);
+  return pessoas.length;
+}
+
+export async function removerConvidado(q: Consulta, chave: Buffer, evento: Linha, id: string, autor: string) {
+  const [c] = await q('SELECT c.tirou, p.nome FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id WHERE c.id = $1', [id]);
+  if (!c) throw naoEncontrado('Convidado');
+  const [uso] = await q(`SELECT 1 FROM despesas WHERE convidado_id = $1 UNION ALL SELECT 1 FROM pagamentos WHERE de_id = $1 OR para_id = $1 LIMIT 1`, [id]);
+  if (uso) throw new Aviso('Esta pessoa tem despesas ou pagamentos neste evento. Marque que ela não vai, em vez de remover.', 409);
+  await q('DELETE FROM convidados WHERE id = $1', [id]);
+  await anotar(q, evento.id, autor, `Removeu ${nomePublico(c.nome)} do evento.`);
+  if (c.tirou) await refazerSorteio(q, chave, evento, autor);
+}
+
+/** Impede apagar da turma quem aparece em algum evento ou campanha. */
+export const emEventos = async (q: Consulta, pessoaId: string) => (await q(`SELECT 1 FROM convidados WHERE pessoa_id = $1 UNION ALL SELECT 1 FROM campanha_jogadores WHERE pessoa_id = $1
+  UNION ALL SELECT 1 FROM eventos WHERE homenageado_id = $1 UNION ALL SELECT 1 FROM campanhas WHERE mestre_id = $1 LIMIT 1`, [pessoaId])).length > 0;

@@ -1,4 +1,7 @@
 import type { LoteriaId } from '../../shared/loterias.ts';
+import bora from './logo/bora.webp';
+import logo from './logo/logo.webp';
+import simbolo from './logo/simbolo.webp';
 
 /** Folha apontando para cima, com a ponta no centro do desenho (24, 24). */
 const CORACAO = 'M24 23.2C17 17.4 12.4 12.8 15.2 7.4 17.2 3.6 22 4.2 24 8 26 4.2 30.8 3.6 32.8 7.4 35.6 12.8 31 17.4 24 23.2Z';
@@ -35,15 +38,15 @@ export function Trevo({ loteria, tamanho = 32, fundo = '#fff', className = '' }:
   );
 }
 
-/** Símbolo do sistema: o convite na conversa, já combinado. */
+/** Só o desenho da logo, decorativo. */
 export function Simbolo({ tamanho = 34 }: { tamanho?: number }) {
-  return (
-    <svg viewBox="0 0 32 32" width={tamanho} height={tamanho} aria-hidden className="shrink-0">
-      <path d="M9 2h14a8 8 0 0 1 8 8v8a8 8 0 0 1-8 8h-7.5L8 31.2V26A8 8 0 0 1 1 18v-8a8 8 0 0 1 8-8Z" fill="#ffb03a" />
-      <path d="m9.4 14.2 4.8 4.8 9-9.8" fill="none" stroke="#12233b" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <img src={simbolo} alt="" width={240} height={222} style={{ height: tamanho }} className="w-auto shrink-0" />;
 }
-export function Marca({ clara }: { clara?: boolean }) {
-  return <span className={`inline-flex items-center gap-2.5 text-2xl leading-none font-extrabold tracking-tight ${clara ? 'text-white' : 'text-tinta'}`}><Simbolo /> BORA</span>;
+/** Versão curta, para o cabeçalho. O "Eventos & Encontros" ficaria ilegível nesse tamanho. */
+export function Marca() {
+  return <span className="inline-flex items-center gap-2.5"><Simbolo tamanho={42} /><img src={bora} alt="BORA" width={300} height={78} className="h-5 w-auto" /></span>;
+}
+/** Logo completa. O texto é azul-escuro, então precisa de fundo claro. */
+export function Logo({ className = '' }: { className?: string }) {
+  return <img src={logo} alt="BORA, Eventos & Encontros" width={1000} height={414} className={`h-auto ${className}`} />;
 }

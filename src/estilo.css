@@ -57,6 +57,18 @@
   .campo:focus-visible { outline-offset: 0; border-radius: 0.75rem; }
   .campo:disabled { background: var(--color-balcao); color: var(--color-lapis); cursor: not-allowed; }
   .campo::placeholder { color: #64748b; }
+  /* Módulo no cabeçalho: só o ícone, e o nome abre ao passar o mouse, no foco e no módulo atual. */
+  .modulo { display: flex; flex-shrink: 0; align-items: center; height: 2.75rem; padding: 0 0.6875rem; border-radius: 0.75rem; color: var(--modulo); font-weight: 600; white-space: nowrap; outline-offset: -3px; }
+  .modulo-atual { background: var(--modulo); color: #fff; }
+  .modulo-nome { display: grid; grid-template-columns: 0fr; }
+  .modulo-nome > span { min-width: 0; overflow: hidden; }
+  .modulo-nome > span > span { padding-left: 0.5rem; }
+  .modulo-atual .modulo-nome, .modulo:focus-visible .modulo-nome { grid-template-columns: 1fr; }
+  @media (width < 48rem) { .modulo { padding: 0 0.625rem; } }
+  @media (hover: hover) {
+    .modulo:hover:not(.modulo-atual) { background: color-mix(in srgb, var(--modulo) 12%, #fff); }
+    .modulo:hover .modulo-nome { grid-template-columns: 1fr; }
+  }
   .link { color: var(--color-caneta); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
   .nota { border-radius: 0.75rem; padding: 0.75rem 1rem; background: var(--color-caneta-clara); }
   .nota-alerta { background: var(--color-analise-claro); }
@@ -72,6 +84,7 @@
   .esqueleto { border-radius: 0.75rem; background: #e3e9f1; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .modulo-nome { transition: grid-template-columns 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
   dialog[open] { animation: abrir 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
   @keyframes abrir { from { opacity: 0; transform: translateY(12px); } }
   .esqueleto { animation: respirar 1.4s ease-in-out infinite alternate; }

@@ -1,13 +1,16 @@
-import { CalendarDays, Ticket, UserRound } from 'lucide-react';
-import { useEffect, type FormEvent, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router';
+import { UserRound, UsersRound } from 'lucide-react';
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import type { verConta } from '../../server/auth.ts';
+import { EVENTOS, INFO_MODULOS, type Modulo } from '../../shared/modulos.ts';
 import { api, useDados } from '../api.ts';
 import { Campo, Carregando, useAcao } from '../ui/base.tsx';
-import { Marca, Simbolo } from '../ui/marca.tsx';
+import { ICONES_MODULOS, rotaModulo } from '../ui/evento.tsx';
+import { Logo, Marca } from '../ui/marca.tsx';
 
-export type Usuario = ReturnType<typeof verConta>;
-export const useUsuario = () => useOutletContext<{ usuario: Usuario }>();
+/** `pendentes` são os pedidos de conta, que só o dono do servidor recebe. */
+export type Usuario = ReturnType<typeof verConta> & { pendentes: number };
+export const useUsuario = () => useOutletContext<{ usuario: Usuario; setDados: (u: Usuario) => void; setModulo: (m: Modulo | null) => void }>();
 
 /** Área de quem tem conta: mostra o login até haver uma sessão. */
 export function Area() {
@@ -17,43 +20,146 @@ export function Area() {
     window.addEventListener('sessao-expirada', sair);
     return () => window.removeEventListener('sessao-expirada', sair);
   }, [recarregar, setDados]);
+  /** Módulo do evento aberto, que o endereço não diz. */
+  const [modulo, setModulo] = useState<Modulo | null>(null);
   if (usuario) {
     return (
-      <div className="pb-20 sm:pb-0">
-        <Navegacao />
-        <Outlet context={{ usuario }} />
-      </div>
+      <>
+        <Navegacao usuario={usuario} aberto={modulo} />
+        <Outlet context={{ usuario, setDados, setModulo }} />
+      </>
     );
   }
-  if (erro?.status === 401) {
-    return (
-      <Entrada>
-        <h1 className="mb-6 text-3xl">Entrar</h1>
-        <FormEntrar pronto={setDados} />
-        <p className="mt-6 text-lapis">Recebeu o link de um evento? Ele abre sem conta e sem senha.</p>
-        <p className="mt-2 text-lapis">Esqueceu a senha? Peça um link novo ao dono deste servidor.</p>
-      </Entrada>
-    );
-  }
+  if (erro?.status === 401) return <Entrar pronto={setDados} />;
   return <Carregando erro={erro} tentar={recarregar} />;
 }
 
-/** No celular, os mesmos três destinos descem para a barra ao alcance do polegar. */
-function Navegacao() {
+/** Um ícone por módulo no cabeçalho. O nome abre com o mouse ou o teclado e fica aberto no módulo atual. */
+function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | null }) {
   const { pathname } = useLocation();
-  const item = 'flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-sm font-semibold sm:min-h-11 sm:flex-none sm:flex-row sm:gap-2 sm:px-4 sm:text-base';
-  const estilo = ({ isActive }: { isActive: boolean }) => `${item} ${isActive ? 'text-caneta sm:bg-caneta-clara' : 'text-lapis hover:text-tinta'}`;
+  const { ocupado, executar } = useAcao();
+  const estilo = ({ isActive }: { isActive: boolean }) => `relative flex min-h-11 items-center gap-2 rounded-xl px-2.5 font-semibold max-sm:gap-1.5 max-sm:px-1.5 max-sm:text-[0.9375rem] ${isActive ? 'bg-caneta-clara text-caneta' : 'text-lapis hover:text-tinta'}`;
+  /** Resultados pertence a Bolões, e a campanha, ao RPG. */
+  const dentro = (id: Modulo) => id === aberto || (id === 'boloes' && pathname.startsWith('/resultados')) || (id === 'rpg' && pathname.startsWith('/campanhas'));
   return (
     <header className="border-b border-linha bg-papel">
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-2.5">
-        <Link to="/" aria-label="BORA, início" className="flex min-h-11 items-center"><Marca /></Link>
-        <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-10 flex border-t border-linha bg-papel px-2 pb-[env(safe-area-inset-bottom)] sm:static sm:gap-1 sm:border-0 sm:p-0">
-          <NavLink to="/" end className={estilo}><CalendarDays size={20} aria-hidden /> Início</NavLink>
-          <NavLink to="/boloes" className={({ isActive }) => estilo({ isActive: isActive || pathname.startsWith('/resultados') })}><Ticket size={20} aria-hidden /> Bolões</NavLink>
-          <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden /> Conta</NavLink>
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 px-4 py-2 max-md:gap-x-1">
+        <Link to="/" aria-label="BORA, escolher módulo" className="flex min-h-11 items-center"><Marca /></Link>
+        {/* Na tela inicial os módulos já são a página inteira. */}
+        {pathname !== '/' && (
+          <nav aria-label="Módulos" className="flex gap-1 max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:justify-between max-md:overflow-x-auto max-md:px-2 max-md:pt-1.5 max-md:pb-1">
+            {INFO_MODULOS.filter((m) => usuario.modulos.includes(m.id)).map((m) => {
+              const Icone = ICONES_MODULOS[m.id];
+              const cor = m.tipos[0] ? EVENTOS[m.tipos[0]].cor : '#0b51ab';
+              return (
+                <NavLink key={m.id} to={rotaModulo(m.id)} aria-label={m.nome} style={{ '--modulo': cor } as CSSProperties}
+                  className={({ isActive }) => `modulo ${isActive || dentro(m.id) ? 'modulo-atual' : ''}`}>
+                  <Icone size={22} aria-hidden className="shrink-0" />
+                  <span className="modulo-nome"><span><span className="md:hidden">{m.curto ?? m.nome}</span><span className="max-md:hidden">{m.nome}</span></span></span>
+                </NavLink>
+              );
+            })}
+          </nav>
+        )}
+        <nav aria-label="Principal" className="ml-auto flex items-center gap-1 max-md:-mr-1.5 max-sm:gap-0">
+          <NavLink to="/turmas" className={estilo}><UsersRound size={20} aria-hidden className="max-lg:hidden" /> Turmas</NavLink>
+          <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta
+            {usuario.pendentes > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">Pedidos de conta: </span>{usuario.pendentes}</span>}
+          </NavLink>
+          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 font-semibold text-lapis max-sm:px-1.5 max-sm:text-[0.9375rem] underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign('/'); })}>Sair</button>
         </nav>
       </div>
     </header>
+  );
+}
+
+const AVISOS_GOOGLE: Record<string, string> = {
+  falhou: 'Não deu para entrar com o Google. Tente de novo.',
+  ligar: 'Já existe uma conta com este e-mail. Entre com a senha e, em Conta, toque em Ligar conta Google. Depois disso, o Google abre direto.',
+  pendente: 'Pedido enviado. O dono deste servidor precisa aprovar a sua conta. Depois, é só entrar com o Google.',
+  cheio: 'Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.',
+  fechado: 'O cadastro não está aberto neste servidor.',
+};
+
+/** Aviso trazido pela volta do Google. Sai do endereço para não reaparecer ao recarregar. */
+export function useAvisoGoogle() {
+  const [params, setParams] = useSearchParams();
+  const [motivo] = useState(() => params.get('google'));
+  useEffect(() => { if (params.has('google')) setParams({}, { replace: true }); }, [params, setParams]);
+  return motivo;
+}
+export function AvisoGoogle() {
+  const motivo = useAvisoGoogle();
+  const texto = motivo && AVISOS_GOOGLE[motivo];
+  return texto ? <p role="status" className={`nota mb-5 ${motivo === 'pendente' ? '' : 'nota-alerta'}`}>{texto}</p> : null;
+}
+
+/** Botão no padrão visual pedido pelo Google. Só aparece quando o servidor está configurado. */
+export function BotaoGoogle({ convite }: { convite?: string | undefined }) {
+  const { dados } = useDados<{ google: boolean }>('/api/publico/entrada');
+  if (!dados?.google) return null;
+  return (
+    <>
+      <div className="my-5 flex items-center gap-3 text-lapis"><span className="h-px flex-1 bg-linha" />ou<span className="h-px flex-1 bg-linha" /></div>
+      <a href={`/api/publico/google${convite ? `?convite=${convite}` : ''}`} className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-[#747775] bg-white px-3 font-medium text-[#1f1f1f] hover:bg-[#f7f8f8]">
+        <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden>
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+        </svg>
+        Continuar com o Google
+      </a>
+    </>
+  );
+}
+
+function Entrar({ pronto }: { pronto: (u: Usuario) => void }) {
+  const [tela, setTela] = useState<'entrar' | 'criar' | 'enviado'>('entrar');
+  if (tela === 'enviado') {
+    return (
+      <Entrada>
+        <h1 className="mb-3 text-3xl">Pedido enviado</h1>
+        <p className="mb-6">Quando o dono deste servidor aprovar, entre com o seu e-mail e a senha que escolheu. Se você já tinha uma conta com este e-mail, ela continua com a senha de antes.</p>
+        <button type="button" className="botao" onClick={() => setTela('entrar')}>Voltar para a entrada</button>
+      </Entrada>
+    );
+  }
+  const criar = tela === 'criar';
+  return (
+    <Entrada>
+      <h1 className="mb-6 text-3xl">{criar ? 'Criar conta' : 'Entrar'}</h1>
+      {!criar && <AvisoGoogle />}
+      {criar ? <FormCriar pronto={() => setTela('enviado')} /> : <FormEntrar pronto={pronto} />}
+      <BotaoGoogle />
+      <p className="mt-6 text-center">{criar ? 'Já tem conta?' : 'Ainda não tem conta?'} <button type="button" className="link min-h-11 px-1" onClick={() => setTela(criar ? 'entrar' : 'criar')}>{criar ? 'Entrar' : 'Criar conta'}</button></p>
+    </Entrada>
+  );
+}
+
+function FormCriar({ pronto }: { pronto: () => void }) {
+  const { ocupado, executar } = useAcao();
+  function enviar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const corpo = Object.fromEntries(new FormData(e.currentTarget));
+    void executar(async () => { await api('POST', '/api/publico/conta', corpo); pronto(); });
+  }
+  return (
+    <form onSubmit={enviar} className="space-y-4">
+      <CamposConta />
+      <p className="text-[0.9375rem] text-lapis">O dono deste servidor aprova cada conta nova.</p>
+      <button className="botao botao-principal w-full" disabled={ocupado}>{ocupado ? 'Enviando' : 'Criar conta'}</button>
+    </form>
+  );
+}
+/** Nome, e-mail e senha de uma conta nova. */
+export function CamposConta() {
+  return (
+    <>
+      <Campo rotulo="Seu nome"><input className="campo" name="nome" autoComplete="name" maxLength={100} required /></Campo>
+      <Campo rotulo="E-mail"><input className="campo" name="email" type="email" autoComplete="username" maxLength={200} required /></Campo>
+      <Campo rotulo="Crie uma senha" dica="Pelo menos 10 caracteres."><input className="campo" name="senha" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></Campo>
+    </>
   );
 }
 
@@ -61,12 +167,14 @@ function Navegacao() {
 export function Entrada({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh grid-rows-[auto_1fr] bg-papel lg:grid-cols-2 lg:grid-rows-1">
-      <div className="relative flex flex-col justify-between gap-6 overflow-hidden bg-caneta-escura px-6 py-6 text-white lg:p-12">
-        <span aria-hidden className="pointer-events-none absolute top-[16%] -right-24 max-lg:hidden"><Simbolo tamanho={400} /></span>
-        <Marca clara />
-        <p className="relative max-w-md text-xl leading-snug font-semibold text-balance lg:text-4xl">Os eventos da turma, com tudo combinado em um lugar só.</p>
+      <div className="flex flex-col items-center justify-center gap-5 bg-balcao px-6 py-8 text-center max-lg:border-b max-lg:border-linha lg:gap-10 lg:p-12">
+        <Logo className="w-64 lg:w-full lg:max-w-lg" />
+        <p className="max-w-md text-lg leading-snug font-semibold text-balance lg:text-2xl">Os eventos da turma, com tudo combinado em um lugar só.</p>
       </div>
-      <main className="mx-auto w-full max-w-md px-6 py-10 lg:self-center">{children}</main>
+      <div className="flex flex-col">
+        <main className="mx-auto my-auto w-full max-w-md px-6 py-10">{children}</main>
+        <p className="pb-5 text-center text-sm text-lapis">Versão {__VERSAO__}</p>
+      </div>
     </div>
   );
 }

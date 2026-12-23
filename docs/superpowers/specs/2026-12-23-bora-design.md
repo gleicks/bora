@@ -29,7 +29,7 @@ Ajudar amigos e famílias a organizar os eventos do ano em um lugar só: quem va
 | | BORA-PRIVADO | BORA-PÚBLICO |
 | --- | --- | --- |
 | Configuração | `MODO=privado` | `MODO=publico` |
-| Criar conta | Só com convite | Livre, com e-mail confirmado |
+| Criar conta | Com convite, ou pela tela de entrada com aprovação do dono | Livre, com e-mail confirmado |
 | Criar turma | **Só o dono do servidor** | Quem tem cadastro de organizador |
 | Virar organizador | Não existe | Qualquer conta, quando quiser |
 | Página inicial sem login | Tela de entrada | Apresentação, regras e doação |
@@ -138,6 +138,8 @@ O mesmo motor do Churrasco, com cardápio no lugar da calculadora: prato princip
 
 ## 7. BORA-PÚBLICO: regras, dados e doação
 
+> **Mudança de rumo em 23/12/2026 [Decidido]:** não haverá site público hospedado. O foco é o privado. Depois, uma landing page apresenta o projeto com uma demonstração, e o código fica no GitHub para cada um instalar no próprio servidor. Esta seção e a etapa 6 ficam suspensas, só como referência.
+
 **[Decidido]** O site deixa claro que guarda dados, que é gratuito e sem fins lucrativos, e mostra uma chave Pix para quem quiser doar um café.
 
 Texto proposto para o rodapé e a página de regras:
@@ -192,6 +194,15 @@ O privado pode ir ao ar ao fim da etapa 1 e receber as demais. O público só ab
 - Nenhuma rota devolve dados de outra turma, provado por teste.
 - Todos os testes atuais dos bolões continuam passando.
 
-## 11. Fica com quem constrói
+## 11. Revisão de segurança e uso (23/12/2026)
+
+- Todo link secreto pode ser trocado por quem gere. A troca aparece no histórico, sem o link.
+- O login é conferido antes de ler o corpo do pedido.
+- Restrição alimentar nunca volta pela página pessoal.
+- Retirar alguém da turma cancela os convites gerais e bloqueia o par dela no amigo secreto até um novo sorteio.
+- Depois que o evento começa, só quem organiza muda a presença.
+- Evento cancelado pode ser reaberto; sessão de RPG cancelada, não.
+
+## 12. Fica com quem constrói
 
 Nomes de tabelas e rotas, algoritmo do sorteio, valores padrão da calculadora (com a fonte indicada), textos menores e cores dos módulos, dentro do visual atual.

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, useDados } from '../api.ts';
 import { Campo, Carregando, useAcao } from '../ui/base.tsx';
-import { Entrada, FormEntrar, type Usuario } from './Area.tsx';
+import { AvisoGoogle, BotaoGoogle, CamposConta, Entrada, FormEntrar, type Usuario } from './Area.tsx';
 
 /** Abre o link de convite: cria a conta ou entra com a que a pessoa já tem. */
 export function Convite() {
@@ -32,6 +32,7 @@ export function Convite() {
       <h1 className="text-3xl">Bora entrar na turma?</h1>
       <p className="mt-3 text-lg [overflow-wrap:anywhere]">{c.convidadoPor} convidou {c.para ?? 'você'} para <strong>{c.turma}</strong>.</p>
       <p className="mt-1 mb-6 text-lapis">Com uma conta, dá para ver a agenda da turma e marcar eventos.</p>
+      <AvisoGoogle />
       {usuario ? (
         <>
           <button type="button" className="botao botao-principal w-full" disabled={ocupado} onClick={aceitar}>Entrar na turma como {usuario.nome}</button>
@@ -40,16 +41,16 @@ export function Convite() {
       ) : temConta ? (
         <>
           <FormEntrar pronto={setDados} />
+          <BotaoGoogle convite={token} />
           <button type="button" className="link mt-3 min-h-11 w-full" onClick={() => setTemConta(false)}>Ainda não tenho conta</button>
         </>
       ) : (
         <>
           <form onSubmit={criar} className="space-y-4">
-            <Campo rotulo="Seu nome"><input className="campo" name="nome" autoComplete="name" maxLength={100} required /></Campo>
-            <Campo rotulo="E-mail"><input className="campo" name="email" type="email" autoComplete="username" maxLength={200} required /></Campo>
-            <Campo rotulo="Crie uma senha" dica="Pelo menos 10 caracteres."><input className="campo" name="senha" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></Campo>
+            <CamposConta />
             <button className="botao botao-principal w-full" disabled={ocupado}>Criar conta e entrar</button>
           </form>
+          <BotaoGoogle convite={token} />
           <button type="button" className="link mt-3 min-h-11 w-full" onClick={() => setTemConta(true)}>Já tenho conta</button>
         </>
       )}

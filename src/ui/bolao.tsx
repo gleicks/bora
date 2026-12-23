@@ -17,7 +17,7 @@ export function FaixaBolao({ b, topo, acoes }: { b: B; topo: ReactNode; acoes?: 
   return (
     <header className="relative overflow-hidden" style={{ background: l.cor, color: l.corTexto }}>
       <Trevo loteria={b.loteria} tamanho={420} fundo={l.cor} className="pointer-events-none absolute -top-14 -right-24 opacity-10 max-sm:hidden" />
-      <div className="relative mx-auto max-w-5xl px-4 pt-3 pb-8">
+      <div className="relative mx-auto max-w-6xl px-4 pt-3 pb-8">
         <div className="mb-5 flex min-h-11 items-center justify-between gap-3">{topo}</div>
         <p className="flex items-center gap-2.5 text-lg font-semibold"><Trevo loteria={b.loteria} tamanho={32} fundo={l.cor} />{l.nome}{b.concurso ? `, concurso ${b.concurso}` : ''}</p>
         <h1 className="mt-2 max-w-3xl text-3xl [overflow-wrap:anywhere] sm:text-[2.5rem]">{b.titulo}</h1>
@@ -123,7 +123,7 @@ export function Bilhetes({ b, url, acao }: { b: B; url: (id: string) => string; 
   );
 }
 
-export function Historico({ b }: { b: B }) {
+export function Historico({ b }: { b: Pick<B, 'historico'> }) {
   return (
     <ol className="divide-y divide-linha">
       {b.historico.map((h, i) => (

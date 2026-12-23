@@ -1,4 +1,5 @@
-import { Check, Clock, Minus, X } from 'lucide-react';
+import { Check, Clock, Minus, RefreshCw, X } from 'lucide-react';
+import { api } from '../api.ts';
 import { TIPOS_PIX } from '../../shared/pix.ts';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
@@ -149,6 +150,19 @@ export function LinkPronto({ titulo, texto, link, mensagem, aoFechar }: { titulo
       </div>
     </Dialogo>
   );
+}
+
+/** Troca um link secreto que caiu em mãos erradas. */
+export function TrocarLink({ url, de, pronto, icone, texto = 'Trocar link pessoal', className = 'botao' }: { url: string; de: string; pronto: (r: any) => void; icone?: boolean; texto?: string; className?: string }) {
+  const confirmar = useConfirmar();
+  const { ocupado, executar } = useAcao();
+  const trocar = async () => {
+    if (await confirmar({ titulo: `Trocar o link ${de}?`, texto: 'Use quando o link foi parar com quem não devia. O atual deixa de abrir na hora, e você precisa enviar o novo.', acao: 'Trocar link' })) {
+      void executar(async () => pronto(await api('POST', url)), 'Link trocado. Copie e envie o novo.');
+    }
+  };
+  if (icone) return <button type="button" className="botao-icone" aria-label={`Trocar o link ${de}`} title="Trocar link" disabled={ocupado} onClick={() => void trocar()}><RefreshCw size={18} /></button>;
+  return <button type="button" className={className} disabled={ocupado} onClick={() => void trocar()}><RefreshCw size={18} aria-hidden /> {texto}</button>;
 }
 
 export function Abas<T extends string>({ abas, atual, trocar, rotulo }: { abas: { id: T; nome: string; conta?: number }[]; atual: T; trocar: (id: T) => void; rotulo: string }) {

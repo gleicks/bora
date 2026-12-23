@@ -1,0 +1,186 @@
+import { ArrowLeft, Link2, MessageCircle, Pencil, Plus, Trash2, UserRound } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import type { CampanhaCompleta } from '../../server/campanhas.ts';
+import { descreverRegra, FREQUENCIAS, proximasDatas, type Frequencia } from '../../shared/sessoes.ts';
+import { api, useDados } from '../api.ts';
+import { diaHora, diaLongo, doCampo, hora, linkWhatsApp, paraCampo, plural } from '../formato.ts';
+import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
+import { Faixa, Local } from '../ui/evento.tsx';
+import { EscolherPessoas } from './Evento.tsx';
+import type { DadosTurma } from './Turma.tsx';
+
+type Aba = 'sessoes' | 'jogadores' | 'diario';
+type Sessao = CampanhaCompleta['sessoes'][number];
+type Props = { k: CampanhaCompleta; setDados: (k: CampanhaCompleta) => void };
+
+export function Campanha() {
+  const { id } = useParams();
+  const { dados: k, setDados, erro, recarregar } = useDados<CampanhaCompleta>(`/api/campanhas/${id}`);
+  const [aba, setAba] = useState<Aba>('sessoes');
+  const [marcando, setMarcando] = useState(false);
+  const confirmar = useConfirmar();
+  const { ocupado, executar } = useAcao();
+  if (!k) return <Carregando erro={erro} tentar={recarregar} />;
+  const ativa = k.status === 'ativa';
+  const eu = k.jogadores.find((j) => j.pessoaId === k.minhaPessoaId);
+  const futuras = k.sessoes.filter((s) => !s.passou);
+  const passadas = k.sessoes.filter((s) => s.passou && s.status !== 'cancelado').reverse();
+  const situacao = (status: string, sucesso: string) => void executar(async () => setDados(await api('POST', `/api/campanhas/${k.id}/situacao`, { status })), sucesso);
+  return (
+    <>
+      <Faixa tipo="rpg" chapeu={k.sistema ? `Campanha de ${k.sistema}` : 'Campanha de RPG'} titulo={k.nome}
+        topo={<>
+          <Link to={`/turmas/${k.turmaId}`} className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> {k.turma}</Link>
+          {ativa && <Link to={`/campanhas/${k.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
+        </>}
+        acoes={<>
+          {ativa && <button type="button" className="botao botao-faixa-cheio" onClick={() => setMarcando(true)}><Plus size={18} aria-hidden /> Sessão extra</button>}
+          {eu && <Link className="botao botao-faixa" to={`/m/${eu.token}`} state={{ app: true, gerir: `/campanhas/${k.id}` }}><UserRound size={18} aria-hidden /> Minha página</Link>}
+          {!ativa && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={() => situacao('ativa', 'Campanha reaberta.')}>Reabrir campanha</button>}
+        </>}>
+        <p className="mt-3 text-lg">{k.frequencia === 'avulsa' ? k.regra : `${k.regra}, às ${hora(k.inicio)}`}<br /><strong className="font-semibold">Mestre: {k.mestre}{!ativa && '. Campanha encerrada'}</strong></p>
+        {(k.local || k.mapa) && <p className="mt-2 text-lg"><Local local={k.local} mapa={k.mapa} /></p>}
+      </Faixa>
+      <main className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
+        <div className="min-w-0 space-y-4">
+          <Abas rotulo="Seções da campanha" atual={aba} trocar={setAba} abas={[{ id: 'sessoes', nome: 'Sessões', conta: futuras.filter((s) => s.status === 'marcado').length }, { id: 'jogadores', nome: 'Jogadores', conta: k.jogadores.length }, { id: 'diario', nome: 'Diário', conta: passadas.length }]} />
+          {aba === 'sessoes' && <Papel><h2 className="text-xl">Próximas sessões</h2><p className="mb-1 text-lapis">Abra uma sessão para mudar a data, o local ou cancelar só aquele dia.</p>
+            {futuras.length ? <ul className="divide-y divide-linha">{futuras.map((s) => <LinhaSessao key={s.id} s={s} minimo={k.minimo} />)}</ul> : <p>Nenhuma sessão marcada.</p>}</Papel>}
+          {aba === 'jogadores' && <Jogadores k={k} setDados={setDados} />}
+          {aba === 'diario' && <Papel><h2 className="mb-1 text-xl">Diário da campanha</h2>
+            {passadas.length ? <ul className="divide-y divide-linha">{passadas.map((s) => <li key={s.id} className="py-3"><Link to={`/eventos/${s.id}`} className="font-semibold hover:text-caneta"><span className="inline-block first-letter:uppercase">{diaLongo(s.em)}</span></Link><p className="whitespace-pre-line [overflow-wrap:anywhere]">{s.resumo || <span className="text-lapis">Sem resumo. O mestre pode escrever pela página dele ou abrindo a sessão.</span>}</p></li>)}</ul> : <p className="text-lapis">As sessões que já aconteceram aparecem aqui, com o resumo do mestre.</p>}</Papel>}
+        </div>
+        <div className="space-y-4">
+          {k.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{k.recado}</p></Papel>}
+          <Papel><p>{k.minimo ? `A sessão acontece com pelo menos ${plural(k.minimo, 'jogador', 'jogadores')}, sem contar o mestre.` : 'Sem mínimo de jogadores definido.'}</p>{k.frequencia !== 'avulsa' && ativa && <p className="mt-2 text-lapis">O BORA mantém as próximas 8 sessões marcadas.</p>}</Papel>
+          {ativa && <button type="button" className="botao botao-perigo w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Encerrar a campanha?', texto: 'As próximas sessões saem da agenda. O diário continua, e dá para reabrir.', acao: 'Encerrar campanha' })) situacao('encerrada', 'Campanha encerrada.'); }}>Encerrar campanha</button>}
+        </div>
+      </main>
+      {marcando && <SessaoExtra k={k} setDados={setDados} aoFechar={() => setMarcando(false)} />}
+    </>
+  );
+}
+
+function LinhaSessao({ s, minimo }: { s: Sessao; minimo: number }) {
+  const cancelada = s.status === 'cancelado';
+  const falta = minimo - s.jogadoresVao;
+  const nota = cancelada ? 'Cancelada' : s.mestreVai === 'nao' ? 'O mestre não vai' : falta > 0 ? `${falta === 1 ? 'Falta' : 'Faltam'} ${plural(falta, 'jogador', 'jogadores')}` : minimo ? 'Tem gente suficiente' : '';
+  return (
+    <li><Link to={`/eventos/${s.id}`} className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+      <span className={cancelada ? 'text-lapis' : ''}><span className={`inline-block font-semibold first-letter:uppercase group-hover:text-caneta ${cancelada ? 'line-through' : ''}`}>{diaLongo(s.em)}</span><span className="block text-lapis">às {hora(s.em)}{s.mudada && ', data alterada'}{s.local && `, ${s.local}`}</span></span>
+      <span className="text-right"><strong className="block">{!cancelada && plural(s.jogadoresVao, 'jogador vai', 'jogadores vão')}</strong><span className={`text-[0.9375rem] ${s.mestreVai === 'nao' || cancelada ? 'text-falta' : 'text-lapis'}`}>{nota}</span></span>
+    </Link></li>
+  );
+}
+
+function Jogadores({ k, setDados }: Props) {
+  const { ocupado, executar } = useAcao();
+  const copiar = useCopiar();
+  const confirmar = useConfirmar();
+  const [incluindo, setIncluindo] = useState(false);
+  const { dados: g } = useDados<DadosTurma>(`/api/turmas/${k.turmaId}`);
+  const livres = g?.pessoas.filter((p) => (p.ativo || p.temConta) && !k.jogadores.some((j) => j.pessoaId === p.id)) ?? [];
+  const ativa = k.status === 'ativa';
+  return (
+    <Papel>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl">Jogadores</h2>{ativa && <button type="button" className="botao botao-pequeno" onClick={() => setIncluindo(true)}><Plus size={18} aria-hidden /> Incluir</button>}</div>
+      <p className="mb-2 text-lapis">Cada um tem um link só, que serve para todas as sessões.</p>
+      <ul className="divide-y divide-linha">
+        {k.jogadores.map((j) => {
+          const link = `${location.origin}/m/${j.token}`;
+          return (
+            <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+              <p className="min-w-40 flex-1"><span className="text-lg leading-tight font-semibold">{j.nome}</span><span className="block text-lapis empty:hidden">{[j.mestre && 'Mestre', j.personagem].filter(Boolean).join('. ')}</span></p>
+              <div className="flex gap-2">
+                {j.telefone && <a className="botao botao-pequeno" target="_blank" rel="noreferrer" aria-label={`Chamar ${j.nome} no WhatsApp`} href={linkWhatsApp(j.telefone, `Oi, ${j.nome.split(' ')[0]}! Confirme as próximas sessões de ${k.nome}:\n${link}\n\nEste link é só seu.`)}><MessageCircle size={18} aria-hidden /> Chamar</a>}
+                <button type="button" className="botao-icone" aria-label={`Copiar link de ${j.nome}`} onClick={() => void copiar(link, 'Link pessoal copiado. Envie só para esta pessoa.')}><Link2 size={18} /></button>
+                <TrocarLink icone url={`/api/jogadores/${j.id}/novo-link`} de={`de ${j.nome}`} pronto={setDados} />
+                {ativa && !j.mestre && <button type="button" className="botao-icone hover:text-falta!" aria-label={`Remover ${j.nome}`} disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: `Remover ${j.nome}?`, texto: 'A pessoa sai das próximas sessões, e o link dela deixa de funcionar.', acao: 'Remover' })) void executar(async () => setDados(await api('DELETE', `/api/jogadores/${j.id}`)), `${j.nome} saiu da campanha.`); }}><Trash2 size={18} /></button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {incluindo && <Dialogo titulo="Incluir jogadores" aoFechar={() => setIncluindo(false)}>{livres.length ? <EscolherPessoas pessoas={livres} acao="Incluir" ocupado={ocupado} enviar={async (pessoaIds) => { if (await executar(async () => setDados(await api('POST', `/api/campanhas/${k.id}/jogadores`, { pessoaIds })), 'Jogadores incluídos.')) setIncluindo(false); }} /> : <p>Todas as pessoas da turma já estão na campanha.</p>}</Dialogo>}
+    </Papel>
+  );
+}
+
+function SessaoExtra({ k, setDados, aoFechar }: Props & { aoFechar: () => void }) {
+  const { ocupado, executar } = useAcao();
+  return (
+    <Dialogo titulo="Marcar sessão extra" aoFechar={aoFechar}>
+      <form className="space-y-4" onSubmit={async (ev) => { ev.preventDefault(); const em = doCampo(String(new FormData(ev.currentTarget).get('em'))); if (await executar(async () => setDados(await api('POST', `/api/campanhas/${k.id}/sessoes`, { em })), 'Sessão marcada.')) aoFechar(); }}>
+        <Campo rotulo="Data e hora" dica="As outras sessões continuam como estão."><input className="campo" type="datetime-local" name="em" required data-foco /></Campo>
+        <button className="botao botao-principal w-full" disabled={ocupado}>Marcar sessão</button>
+      </form>
+    </Dialogo>
+  );
+}
+
+// Formulário
+
+export function EditarCampanha() {
+  const { id } = useParams();
+  const { dados: k, erro, recarregar } = useDados<CampanhaCompleta>(`/api/campanhas/${id}`);
+  return k ? <ComTurma k={k} /> : <Carregando erro={erro} tentar={recarregar} />;
+}
+function ComTurma({ k }: { k: CampanhaCompleta }) {
+  const { dados: g, erro, recarregar } = useDados<DadosTurma>(`/api/turmas/${k.turmaId}`);
+  return g ? <FormCampanha turma={g} k={k} /> : <Carregando erro={erro} tentar={recarregar} />;
+}
+
+export function FormCampanha({ turma, k }: { turma: DadosTurma; k?: CampanhaCompleta }) {
+  const ir = useNavigate();
+  const { ocupado, executar } = useAcao();
+  const [inicio, setInicio] = useState(k ? paraCampo(k.inicio) : '');
+  const [frequencia, setFrequencia] = useState<Frequencia>(k?.frequencia ?? 'semanal');
+  const [jogadores, setJogadores] = useState<string[]>([]);
+  const pessoas = turma.pessoas.filter((p) => p.ativo || p.temConta);
+  const data = inicio ? new Date(doCampo(inicio)) : null;
+  const previa = data && frequencia !== 'avulsa' ? proximasDatas(data, frequencia, new Date(), 3) : [];
+  const mudou = k && (inicio !== paraCampo(k.inicio) || frequencia !== k.frequencia);
+  function enviar(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const f = new FormData(ev.currentTarget);
+    const t = (c: string) => String(f.get(c) ?? '').trim();
+    const corpo = { nome: t('nome'), sistema: t('sistema'), mestreId: t('mestreId'), local: t('local'), mapa: t('mapa'), recado: t('recado'), minimo: Number(t('minimo') || 0), inicio: doCampo(inicio), frequencia };
+    void executar(async () => {
+      if (k) { await api('PUT', `/api/campanhas/${k.id}`, corpo); await ir(`/campanhas/${k.id}`); return; }
+      const nova = await api('POST', `/api/turmas/${turma.id}/campanhas`, { ...corpo, jogadorIds: jogadores });
+      await ir(`/campanhas/${nova.id}`, { replace: true });
+    }, k ? 'Campanha salva.' : 'Campanha criada.');
+  }
+  return (
+    <main className="mx-auto max-w-2xl px-4 py-4">
+      <Link to={k ? `/campanhas/${k.id}` : `/turmas/${turma.id}/novo`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> {k ? k.nome : 'Tipos de evento'}</Link>
+      <h1 className="mb-5 text-3xl">{k ? 'Editar campanha' : 'Nova campanha de RPG'}</h1>
+      <Papel>
+        <form onSubmit={enviar} className="space-y-5">
+          <Campo rotulo="Nome da campanha"><input className="campo" name="nome" defaultValue={k?.nome} maxLength={80} required /></Campo>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo="Sistema (opcional)" dica="Como D&D ou Tormenta."><input className="campo" name="sistema" defaultValue={k?.sistema} maxLength={60} /></Campo>
+            <Campo rotulo="Mestre" dica="Se tiver conta, também pode gerir a campanha."><select className="campo" name="mestreId" defaultValue={k?.mestreId ?? turma.minhaPessoaId} required>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.id === turma.minhaPessoaId && ' (você)'}</option>)}</select></Campo>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo={frequencia === 'avulsa' ? 'Sessão' : 'Primeira sessão'} dica="Horário de Brasília."><input className="campo" type="datetime-local" value={inicio} onChange={(ev) => setInicio(ev.target.value)} required /></Campo>
+            <Campo rotulo="Repetição"><select className="campo" value={frequencia} onChange={(ev) => setFrequencia(ev.target.value as Frequencia)}>{FREQUENCIAS.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></Campo>
+          </div>
+          {previa.length > 0 && <p className="nota"><strong>{descreverRegra(data!, frequencia)}.</strong> Próximas: {previa.map((d) => diaHora(d)).join('; ')}.</p>}
+          {mudou && <p className="nota nota-alerta">As próximas sessões sem nenhuma resposta passam para as novas datas. As que já têm resposta, resumo ou data alterada ficam onde estão: cancele as que não valerem mais.</p>}
+          <Campo rotulo="Mínimo de jogadores (opcional)" dica="Sem contar o mestre."><input className="campo" type="number" name="minimo" min={0} max={50} defaultValue={k?.minimo || ''} /></Campo>
+          <Campo rotulo="Local (opcional)"><input className="campo" name="local" defaultValue={k?.local} maxLength={200} /></Campo>
+          <Campo rotulo="Link do mapa ou da mesa virtual (opcional)"><input className="campo" type="url" name="mapa" pattern="https?://.+" placeholder="https://" defaultValue={k?.mapa} maxLength={500} /></Campo>
+          <Campo rotulo="Recado (opcional)"><textarea className="campo min-h-24" name="recado" defaultValue={k?.recado} maxLength={1000} /></Campo>
+          {!k && pessoas.length > 1 && (
+            <fieldset><legend className="mb-1.5 font-semibold">Jogadores</legend>
+              <ul className="max-h-72 overflow-y-auto rounded-xl border border-linha px-3">{pessoas.map((p) => <li key={p.id}><label className="flex min-h-12 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={jogadores.includes(p.id)} onChange={(ev) => setJogadores(ev.target.checked ? [...jogadores, p.id] : jogadores.filter((x) => x !== p.id))} /> {p.nome}</label></li>)}</ul>
+            </fieldset>
+          )}
+          <button className="botao botao-principal w-full" disabled={ocupado}>{k ? 'Salvar campanha' : 'Criar campanha'}</button>
+        </form>
+      </Papel>
+    </main>
+  );
+}

@@ -6,6 +6,11 @@ export const plural = (n: number, um: string, varios: string) => `${n.toLocaleSt
 export const hora = (d: D) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 export const dia = (d: D) => new Date(d).toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' });
 export const diaLongo = (d: D) => new Date(d).toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
+/** "sáb., 10/01", com o ano ("01/01/27") só quando não é o atual. */
+export const diaCurto = (d: D) => {
+  const ano = (x: D) => new Date(x).toLocaleDateString('pt-BR', { timeZone: TZ, year: 'numeric' });
+  return new Date(d).toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'short', day: '2-digit', month: '2-digit', ...(ano(d) === ano(new Date()) ? {} : { year: '2-digit' }) }).replace('.', '');
+};
 export const diaHora = (d: D) => `${dia(d)} às ${hora(d)}`;
 
 /** Data sem horário, como "2026-12-31". */

@@ -7,9 +7,8 @@ import { carregarBolao, nomePublico, registrar, type Resultado } from './boloes.
 import type { BuscarCaixa } from './caixa.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado, validar } from './erros.ts';
-import { camposPix, idUuid, pix, type CorpoPix } from './rotas-turmas.ts';
+import { camposPix, idUuid, pix, texto, type CorpoPix } from './rotas-turmas.ts';
 
-const texto = (max: number, minLength = 0) => ({ type: 'string', maxLength: max, minLength });
 const inteiro = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
 const uuid = { type: 'string', format: 'uuid' };
 const dataHora = { type: 'string', format: 'date-time' };
@@ -31,10 +30,11 @@ type Id = { Params: { id: string } };
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
 const quando = (d: Date | string) => new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
 const ORIGEM: Record<Resultado['fonte'], string> = { caixa: ', consultado na Caixa', aberta: ', consultado na API aberta Loterias Caixa', manual: ', digitado à mão' };
+const MAX_COMPROVANTES = 10;
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Banco; buscar: BuscarCaixa }) {
-  app.addHook('preHandler', exigirLogin(db));
+  app.addHook('preParsing', exigirLogin(db));
 
   /** Trava o bolão durante a alteração, para duas telas abertas não se atropelarem. */
   async function travar(q: Consulta, id: string, exigido?: string[]): Promise<Linha> {
@@ -199,6 +199,18 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     });
   });
 
+  // Links secretos: trocar é o único jeito de fechar um que vazou.
+
+  app.post<Id>('/api/boloes/:id/novo-link', { schema: { params: idUuid } }, (req) => alterar(req, { bolao: req.params.id }, async (q) => {
+    await q('UPDATE boloes SET token = $2 WHERE id = $1', [req.params.id, novoToken()]);
+    await registrar(q, req.params.id, req.usuario.nome, 'Trocou o link da turma. O anterior deixou de valer.');
+  }));
+  app.post<Id>('/api/participacoes/:id/novo-link', { schema: { params: idUuid } }, (req) => alterar(req, { participacao: req.params.id }, async (q) => {
+    const [p] = await q('UPDATE participacoes x SET token = $2 FROM pessoas pe WHERE x.id = $1 AND pe.id = x.pessoa_id RETURNING x.bolao_id, pe.nome', [req.params.id, novoToken()]);
+    if (!p) throw naoEncontrado('Participante');
+    await registrar(q, p.bolao_id, req.usuario.nome, `Trocou o link pessoal de ${nomePublico(p.nome)}. O anterior deixou de valer.`);
+  }));
+
   // Participantes e pagamentos
 
   app.post<Id & { Body: { pessoaIds: string[]; cotas: number } }>('/api/boloes/:id/participacoes', {
@@ -279,6 +291,8 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     return alterar(req, { participacao: req.params.id }, async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, ['aberto', 'fechado']);
       if (bolao.status === 'fechado' && p.pagamento !== 'pago') throw new Aviso('O bolão está fechado e esta pessoa ficou fora dele.', 409);
+      const [n] = await q('SELECT count(*) AS n FROM arquivos WHERE participacao_id = $1', [p.id]);
+      if (n!.n >= MAX_COMPROVANTES) throw new Aviso(`Esta pessoa já tem ${MAX_COMPROVANTES} comprovantes, que é o limite.`, 409);
       await gravarArquivo(q, { bolaoId: bolao.id, participacaoId: p.id, corpo: req.body });
       if (p.pagamento === 'pendente') await q(`UPDATE participacoes SET pagamento = 'em_analise', motivo_recusa = '' WHERE id = $1`, [p.id]);
       await registrar(q, bolao.id, req.usuario.nome, `Anexou um comprovante de ${nome}${marcaTardia(bolao)}.`);

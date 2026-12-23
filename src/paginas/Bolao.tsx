@@ -5,7 +5,7 @@ import type { BolaoCompleto } from '../../server/boloes.ts';
 import { LOTERIAS } from '../../shared/loterias.ts';
 import { api, useDados } from '../api.ts';
 import { centavos, diaHora, linkWhatsApp, plural, reais, valorCampo } from '../formato.ts';
-import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
+import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { DialogoJogos } from './DialogoJogos.tsx';
@@ -52,7 +52,7 @@ export function Bolao() {
           {b.status === 'aberto' && <button type="button" className="botao botao-faixa" onClick={() => setJanela('fechar')}><Lock size={18} aria-hidden /> Fechar bolão</button>}
           {b.status === 'fechado' && !passou && <button type="button" className="botao botao-faixa" onClick={() => setJanela('reabrir')}>Reabrir bolão</button>}
         </>} />
-      <main className="mx-auto grid max-w-5xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
+      <main className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
           <Abas rotulo="Seções do bolão" atual={atual} trocar={setAba} abas={[
             { id: 'pessoas', nome: 'Pessoas', conta: b.participacoes.length },
@@ -68,6 +68,7 @@ export function Bolao() {
         <div className="space-y-4">
           <Contas b={b} />
           {b.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line">{b.recado}</p></Papel>}
+          <TrocarLink url={`/api/boloes/${b.id}/novo-link`} de="da turma" texto="Trocar link da turma" pronto={setDados} className="botao w-full" />
           {(b.status === 'aberto' || b.status === 'fechado') && <button type="button" className="botao botao-perigo w-full" onClick={() => setJanela('cancelar')}>Cancelar bolão</button>}
         </div>
       </main>
@@ -170,6 +171,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
         <div className="grid gap-2 border-t border-linha pt-5 sm:grid-cols-2">
           {p.telefone && (p.premio > 0 || (aberto && p.pagamento === 'pendente')) && <a className="botao" target="_blank" rel="noreferrer" href={linkWhatsApp(p.telefone, p.premio > 0 ? mensagemPremio(b, p) : mensagemCobranca(b, p))}><MessageCircle size={18} aria-hidden /> Abrir WhatsApp</a>}
           <button type="button" className="botao" onClick={() => void copiar(linkPessoal(p), 'Link pessoal copiado. Envie só para esta pessoa.')}><Link2 size={18} aria-hidden /> Copiar link pessoal</button>
+          <TrocarLink url={`/api/participacoes/${p.id}/novo-link`} de={`de ${p.nome}`} pronto={setDados} />
           {(aberto || (b.status === 'fechado' && p.pagamento === 'pago')) && <BotaoEnviar url={`/api/participacoes/${p.id}/comprovante`} pronto={setDados} sucesso="Comprovante anexado.">Anexar comprovante</BotaoEnviar>}
           {aberto && p.pagamento === 'pago' && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => void pagamento('desfazer', 'Confirmação desfeita.')}>Desfazer confirmação</button>}
         </div>

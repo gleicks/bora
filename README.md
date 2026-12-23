@@ -1,6 +1,6 @@
 # BORA
 
-Sistema para amigos e famílias organizarem os eventos do ano. Hoje tem o módulo **Bolões**. Churrasco, almoço, amigo secreto, aniversário e RPG estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
+Sistema para amigos e famílias organizarem os eventos do ano. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **RPG**. As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
 
 ## Turmas e contas
 
@@ -8,7 +8,7 @@ Uma **turma** reúne pessoas e eventos. A mesma conta pode estar em várias.
 
 | Quem | O que pode |
 | --- | --- |
-| Dono do servidor | Criar turmas e gerar link para quem esqueceu a senha |
+| Dono do servidor | Aprovar contas novas, criar turmas e gerar link para quem esqueceu a senha |
 | Administrador da turma | Convidar, ver contatos, cadastrar o Pix e gerir todos os eventos |
 | Membro com conta | Ver a agenda, criar eventos e gerir os que criou |
 | Pessoa sem conta | Participar, pagar e enviar comprovante pelo link pessoal |
@@ -16,6 +16,49 @@ Uma **turma** reúne pessoas e eventos. A mesma conta pode estar em várias.
 O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um contato vale uma vez e mantém o histórico da pessoa.
 
 **Separação dos dados.** Toda rota de turma passa por `server/acesso.ts`, que confere a conta e o papel. Depois, a consulta roda em uma transação em que o próprio PostgreSQL esconde as outras turmas. `tests/contas.test.ts` tenta cada rota com uma conta de fora e falha se surgir uma rota sem classificação.
+
+**Criar conta.** Há dois caminhos. Pelo **convite**, a conta entra direto na turma. Pela **tela de entrada**, ela espera o dono do servidor aprovar em **Conta**, e depois ainda precisa de um convite para ver uma turma.
+
+**Entrar com o Google.** É opcional. Quem já tem conta com senha entra com ela e toca em **Ligar conta Google**, em **Conta**. Ter o mesmo e-mail não basta, para ninguém abrir a conta de outra pessoa.
+
+## Como funciona um evento
+
+1. Toque em **Bora marcar**, escolha o tipo e preencha data e local. A turma já entra na lista.
+2. Cada pessoa recebe um link próprio e responde se vai, sem conta e sem senha.
+3. O que vem depois depende do tipo:
+
+| Módulo | O que faz |
+| --- | --- |
+| Churrasco | Calcula as compras por quem confirmou, controla quem leva o quê e divide os gastos |
+| Almoço | Cardápio com responsáveis, restrição alimentar com consentimento e divisão dos gastos |
+| Amigo secreto | Sorteio com restrições, faixa de preço e lista de desejos |
+| Aniversário | Lembrete da data, festa com lista de presentes e vaquinha surpresa |
+| RPG | Campanha com sessões repetidas, presença por sessão, personagem e diário |
+
+**Divisão dos gastos.** Cada um registra o que pagou. Ao fechar as contas, o BORA calcula poucas transferências para acertar tudo e gera o Pix de cada uma. Reabrir só é possível enquanto ninguém pagou.
+
+**O que fica escondido, e de quem:**
+
+- **Pares do amigo secreto:** ficam cifrados no banco, e nenhuma tela os mostra a quem organiza. Quem tem conta precisa estar nela. Quem não tem cria um PIN na primeira vez. Se o organizador abrir o link antes, a pessoa encontra um PIN que não criou e percebe. Quem administra o servidor tem o banco e a chave, então conseguiria decifrar.
+- **Vaquinha:** não aparece para o aniversariante, mesmo que administre a turma. O link pessoal de outro convidado, aberto fora da conta dele, mostraria.
+- **Reservas de presentes:** o aniversariante não vê. Se ele mesmo organiza a festa, tem os links de todos e poderia descobrir. A tela avisa.
+- **Restrição alimentar:** só quem criou o almoço vê de quem é. Os outros veem a quantidade. O texto também não volta na página da própria pessoa, porque quem administra a turma tem o link dela.
+
+| Link | Quem recebe | O que mostra |
+| --- | --- | --- |
+| `/e/...` | A turma toda | O evento, quem vai, itens e gastos. A vaquinha não tem este link |
+| `/v/...` | Uma pessoa | O mesmo, mais a resposta, o Pix e o que é só dela |
+| `/m/...` | Um jogador de RPG | Todas as sessões da campanha |
+
+O BORA não envia avisos sozinho. O botão **Chamar** abre o WhatsApp com a mensagem pronta, e **Copiar resumo** gera o texto de quem vai e do que falta para colar na conversa.
+
+**Para facilitar:** cada pessoa põe a data no próprio calendário, o convidado pode oferecer algo que não estava na lista, e **Repetir em outra data** cria um evento novo com as mesmas pessoas e itens. No celular, dá para instalar o BORA pela opção "Adicionar à tela inicial" do navegador.
+
+## Se um link ou uma conta cair em mãos erradas
+
+- **Link:** use **Trocar link** na pessoa, no evento, no bolão ou no jogador. O anterior para de abrir na hora.
+- **Aparelho perdido:** em **Conta**, use **Sair de todos os aparelhos** e troque a senha.
+- **Pessoa retirada da turma:** os convites gerais abertos são cancelados. Os links pessoais que ela recebeu continuam abrindo até serem trocados.
 
 ## Como funciona um bolão
 
@@ -70,11 +113,11 @@ O terminal mostra o endereço, as duas contas de demonstração e os links.
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:2.0.0 .
+   docker build --tag bora:0.0.2 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
-3. No Nginx Proxy Manager, encaminhe o domínio para `bora`, porta `3000`, com certificado e HTTPS forçado. O login exige HTTPS. Em Advanced, use `client_max_body_size 8m;`.
+3. No Nginx Proxy Manager, encaminhe o domínio, como `app.seudominio.com.br`, para `bora`, porta `3000`, com certificado e HTTPS forçado. O login exige HTTPS. Em Advanced, use `client_max_body_size 8m;`.
 4. Confira `https://SEU-DOMINIO/api/saude`, entre com a conta criada e troque a senha em **Conta**. Depois apague `ADMIN_PASSWORD` das variáveis.
 
 5. Teste a consulta de resultados a partir do servidor. Se aparecer `SEM RESPOSTA`, o resultado pode ser digitado na tela:
@@ -85,9 +128,22 @@ O terminal mostra o endereço, as duas contas de demonstração e os links.
 
 Se houver outro proxy antes do Nginx, como um túnel da Cloudflare, defina `PROXIES=2`. Isso mantém correto o limite de tentativas de senha por endereço.
 
+### Entrar com o Google
+
+Sem esta configuração, o botão não aparece.
+
+1. No [Google Cloud](https://console.cloud.google.com/), crie um projeto e preencha a tela de permissão OAuth como **Externo**.
+2. Em **Credenciais**, crie um **ID do cliente OAuth** do tipo **Aplicativo da Web**.
+3. Em **URIs de redirecionamento autorizados**, inclua `https://SEU-DOMINIO/api/publico/google/retorno`.
+4. Preencha `SITE` (como `https://SEU-DOMINIO`), `GOOGLE_ID` e `GOOGLE_SEGREDO` nas variáveis da stack e atualize.
+
+Enquanto a tela de permissão estiver em teste, só os e-mails incluídos como testadores conseguem entrar. Publique o aplicativo para liberar os outros.
+
 ### Mais de uma instalação
 
 Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domínio próprios. Dê a cada uma um `APELIDO` diferente, que é o nome usado no Nginx Proxy Manager. Nada é compartilhado entre elas.
+
+`MODULOS` escolhe o que cada instalação oferece, como `MODULOS=churrasco,almoco,rpg`. Vazio, liga todos. Os nomes são `boloes`, `churrasco`, `almoco`, `amigo`, `aniversario` e `rpg`. Desligar um módulo esconde os eventos dele, sem apagar nada.
 
 `MODO=privado` é o único que funciona por enquanto. O `publico` depende da confirmação de e-mail e das regras do site, e o servidor recusa iniciar com ele.
 
@@ -100,7 +156,7 @@ Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domí
 
 ## Backup
 
-Comprovantes e fotos ficam no banco, então um arquivo leva tudo:
+Comprovantes, fotos e a chave que cifra o amigo secreto ficam no banco, então um arquivo leva tudo. Guarde-o em lugar seguro:
 
 ```sh
 umask 077
@@ -125,9 +181,21 @@ npm test               # regras, API e segurança, com PostgreSQL embutido
 npm run build          # confere tipos e gera a interface
 ```
 
+### Versões
+
+O número fica no `package.json` e aparece na tela de entrada. Toda atualização muda a versão, conforme a importância:
+
+| O que mudou | Exemplo |
+| --- | --- |
+| Correção, texto ou ajuste visual | 0.0.2 → 0.0.3 |
+| Função ou módulo novo | 0.0.3 → 0.1.0 |
+| Lançamento, ou mudança que exige ação de quem instala | 0.1.0 → 1.0.0 |
+
+Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo.
+
 | Pasta | Conteúdo |
 | --- | --- |
-| `shared/` | Regras das loterias, preços e Pix, usados pelo servidor e pela interface |
+| `shared/` | Regras usadas pelo servidor e pela interface: loterias, Pix, divisão de gastos, sorteio, datas e quantidades do churrasco |
 | `server/` | API em Fastify e migrações do PostgreSQL |
 | `src/` | Interface em React e Tailwind |
 
