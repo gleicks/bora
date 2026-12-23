@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, useDados } from '../api.ts';
 import { Campo, Carregando, useAcao } from '../ui/base.tsx';
-import { AvisoGoogle, BotaoGoogle, CamposConta, Entrada, FormEntrar, type Usuario } from './Area.tsx';
+import { AvisoGoogle, BotaoGoogle, CamposConta, Entrada, FormEntrar, useAvisoGoogle, type Usuario } from './Area.tsx';
+import { FormCodigo } from '../ui/codigo.tsx';
 
 /** Abre o link de convite: cria a conta ou entra com a que a pessoa já tem. */
 export function Convite() {
@@ -11,6 +12,7 @@ export function Convite() {
   const { dados: c, erro, recarregar } = useDados<{ turma: string; convidadoPor: string; para: string | null }>(`/api/publico/convite/${token}`);
   const { dados: usuario, setDados, erro: semConta, recarregar: verConta } = useDados<Usuario>('/api/eu');
   const [temConta, setTemConta] = useState(false);
+  const [pedeCodigo, setPedeCodigo] = useState(useAvisoGoogle() === 'codigo');
   const { ocupado, executar } = useAcao();
   if (erro) return <Entrada><h1 className="mb-3 text-3xl">Convite indisponível</h1><p className="mb-6">{erro.message}</p>{erro.status !== 404 && <button type="button" className="botao mr-2" onClick={() => void recarregar()}>Tentar de novo</button>}<Link to="/" className="botao">Ir para o início</Link></Entrada>;
   if (!c || (!usuario && semConta?.status !== 401)) return <Carregando erro={semConta} tentar={verConta} />;
@@ -38,9 +40,9 @@ export function Convite() {
           <button type="button" className="botao botao-principal w-full" disabled={ocupado} onClick={aceitar}>Entrar na turma como {usuario.nome}</button>
           <button type="button" className="link mt-3 min-h-11 w-full" disabled={ocupado} onClick={() => void executar(async () => { await api('POST', '/api/logout'); setDados(null); await verConta(); })}>Usar outra conta</button>
         </>
-      ) : temConta ? (
+      ) : pedeCodigo ? <FormCodigo pronto={setDados} voltar={() => { setPedeCodigo(false); setTemConta(true); }} /> : temConta ? (
         <>
-          <FormEntrar pronto={setDados} />
+          <FormEntrar pronto={setDados} pedirCodigo={() => setPedeCodigo(true)} />
           <BotaoGoogle convite={token} />
           <button type="button" className="link mt-3 min-h-11 w-full" onClick={() => setTemConta(false)}>Ainda não tenho conta</button>
         </>

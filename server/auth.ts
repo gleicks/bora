@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Modulo } from '../shared/modulos.ts';
 import type { Modo } from './acesso.ts';
 import type { Banco, Linha } from './db.ts';
+import { concluirEntrada } from './duas-etapas.ts';
 import { Aviso } from './erros.ts';
 
 const CUSTO: ScryptOptions = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -22,7 +23,7 @@ export async function confere(senha: string, hash: string): Promise<boolean> {
   return timingSafeEqual(await scrypt(senha, sal!), esperado!);
 }
 
-export interface Usuario { id: string; nome: string; email: string; dono_servidor: boolean; organizador: boolean; tem_senha: boolean; tem_google: boolean }
+export interface Usuario { id: string; nome: string; email: string; dono_servidor: boolean; organizador: boolean; tem_senha: boolean; tem_google: boolean; duas_etapas: boolean }
 
 /** No privado, só o dono do servidor cria turmas. No público, quem se inscreveu como organizador. */
 export const podeCriarTurma = (u: Pick<Usuario, 'dono_servidor' | 'organizador'>, modo: Modo) => (modo === 'privado' ? u.dono_servidor : u.organizador);
@@ -33,6 +34,7 @@ export const verConta = (u: Linha, modo: Modo, modulos: Modulo[]) => ({
   donoServidor: u.dono_servidor as boolean, podeCriarTurma: podeCriarTurma(u as Usuario, modo),
   temSenha: 'tem_senha' in u ? u.tem_senha as boolean : u.senha_hash !== null,
   temGoogle: 'tem_google' in u ? u.tem_google as boolean : u.google_sub !== null,
+  duasEtapas: 'duas_etapas' in u ? u.duas_etapas as boolean : u.totp_ativo_em !== null,
 });
 /** Sem e-mail no modo privado, é o dono do servidor quem aprova contas e cria links de senha. */
 export function exigirDono(u: Usuario, modo: Modo) {
@@ -54,7 +56,7 @@ export async function criarPrimeiroUsuario(db: Banco, d: { nome: string; email: 
 export async function lerSessao(db: Banco, req: FastifyRequest): Promise<Usuario | undefined> {
   const token = req.cookies[req.server.cookieSessao];
   if (!token) return undefined;
-  return (await db.q<Usuario>(`SELECT u.id, u.nome, u.email, u.dono_servidor, u.organizador, u.senha_hash IS NOT NULL AS tem_senha, u.google_sub IS NOT NULL AS tem_google FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
+  return (await db.q<Usuario>(`SELECT u.id, u.nome, u.email, u.dono_servidor, u.organizador, u.senha_hash IS NOT NULL AS tem_senha, u.google_sub IS NOT NULL AS tem_google, u.totp_ativo_em IS NOT NULL AS duas_etapas FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
     WHERE s.token_hash = $1 AND s.expira_em > now() AND u.aprovado`, [resumo(token)]))[0];
 }
 
@@ -89,7 +91,8 @@ export async function rotasAuth(app: FastifyInstance, { db, modo, modulos, segur
     const ok = await confere(req.body.senha, u?.senha_hash ?? hashFalso);
     if (!u || !ok) throw new Aviso('E-mail ou senha incorretos.', 401);
     if (!u.aprovado) throw new Aviso('Sua conta ainda espera a aprovação do dono deste servidor.', 403);
-    await abrirSessao(db, reply, seguro, u.id);
+    // A tela pede o código em seguida. Só a senha não revela mais nada sobre a conta.
+    if (await concluirEntrada(db, reply, seguro, u) === 'codigo') return { etapa: 'codigo' };
     return { ...verConta(u, modo, modulos), pendentes: await pendentes(u as Usuario) };
   });
 
@@ -129,6 +132,7 @@ export async function rotasAuth(app: FastifyInstance, { db, modo, modulos, segur
     if (!(await confere(req.body.atual, u!.senha_hash))) throw new Aviso('A senha atual não confere.');
     await db.q('UPDATE usuarios SET senha_hash = $2 WHERE id = $1', [req.usuario.id, await gerarHash(req.body.nova)]);
     await db.q('DELETE FROM sessoes WHERE usuario_id = $1', [req.usuario.id]);
+    await db.q('DELETE FROM entradas_pendentes WHERE usuario_id = $1', [req.usuario.id]);
     await abrirSessao(db, reply, seguro, req.usuario.id);
     return { ok: true };
   });
@@ -141,7 +145,7 @@ export async function rotasAuth(app: FastifyInstance, { db, modo, modulos, segur
 
   app.get('/api/contas', { preParsing }, async (req) => {
     exigirDono(req.usuario, modo);
-    return db.q(`SELECT u.id, u.nome, u.email, u.aprovado, u.google_sub IS NOT NULL AS google, (SELECT count(*) FROM pessoas p WHERE p.usuario_id = u.id) AS turmas FROM usuarios u ORDER BY u.aprovado, lower(u.nome)`);
+    return db.q(`SELECT u.id, u.nome, u.email, u.aprovado, u.google_sub IS NOT NULL AS google, u.totp_ativo_em IS NOT NULL AS "duasEtapas", (SELECT count(*) FROM pessoas p WHERE p.usuario_id = u.id) AS turmas FROM usuarios u ORDER BY u.aprovado, lower(u.nome)`);
   });
   app.post<{ Params: { id: string } }>('/api/contas/:id/link-senha', {
     preParsing, schema: { params: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } } },
@@ -165,6 +169,7 @@ export async function rotasAuth(app: FastifyInstance, { db, modo, modulos, segur
       if (!l) throw new Aviso('Este link venceu ou já foi usado. Peça outro ao dono do servidor.', 404);
       await q('UPDATE usuarios SET senha_hash = $2 WHERE id = $1', [l.usuario_id, senha]);
       await q('DELETE FROM sessoes WHERE usuario_id = $1', [l.usuario_id]);
+      await q('DELETE FROM entradas_pendentes WHERE usuario_id = $1', [l.usuario_id]);
     });
     return { ok: true };
   });

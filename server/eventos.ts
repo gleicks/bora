@@ -1,5 +1,6 @@
 import { calcularChurrasco, PADRAO_CHURRASCO, type PorPessoa } from '../shared/churrasco.ts';
 import { dividir, transferencias, type RegraCrianca } from '../shared/contas.ts';
+import type { Jogo } from '../shared/jogos.ts';
 import type { Categoria, TipoEvento } from '../shared/modulos.ts';
 import { nomePublico } from './boloes.ts';
 import type { Consulta, Linha } from './db.ts';
@@ -23,7 +24,7 @@ export async function travarEvento(q: Consulta, id: string, exigido: string[] = 
 
 /** Tudo sobre um evento, com as contas calculadas. Só circula no servidor: cada tela recebe uma das visões abaixo. */
 export async function carregarEvento(q: Consulta, id: string) {
-  const [e] = await q(`SELECT e.*, t.nome AS turma, o.nome AS organizador, h.nome AS homenageado, k.nome AS campanha, k.minimo, k.mestre_id, k.sistema, me.nome AS mestre
+  const [e] = await q(`SELECT e.*, t.nome AS turma, o.nome AS organizador, h.nome AS homenageado, k.nome AS campanha, k.minimo, k.mestre_id, k.jogo, k.sistema, me.nome AS mestre
     FROM eventos e JOIN turmas t ON t.id = e.turma_id LEFT JOIN pessoas o ON o.turma_id = e.turma_id AND o.usuario_id = e.organizador_id
     LEFT JOIN pessoas h ON h.id = e.homenageado_id LEFT JOIN campanhas k ON k.id = e.campanha_id LEFT JOIN pessoas me ON me.id = k.mestre_id WHERE e.id = $1`, [id]);
   if (!e) throw naoEncontrado('Evento');
@@ -62,7 +63,7 @@ export async function carregarEvento(q: Consulta, id: string) {
     titulo: e.titulo as string, em: e.em as Date, local: e.local as string, mapa: e.mapa as string, recado: e.recado as string, responderAte: e.responder_ate as Date | null,
     status: e.status as 'marcado' | 'encerrado' | 'cancelado', organizadorId: e.organizador_id as string | null, organizador: e.organizador as string | null,
     homenageadoId: e.homenageado_id as string | null, homenageado: e.homenageado as string | null, resumo: e.resumo as string,
-    campanha: e.campanha_id ? { id: e.campanha_id as string, nome: e.campanha as string, sistema: e.sistema as string, minimo: e.minimo as number, mestreId: e.mestre_id as string, mestre: e.mestre as string } : null,
+    campanha: e.campanha_id ? { id: e.campanha_id as string, nome: e.campanha as string, jogo: e.jogo as Jogo, sistema: e.sistema as string, minimo: e.minimo as number, mestreId: e.mestre_id as string, mestre: e.mestre as string } : null,
     dados,
     pixEvento: e.pix_chave ? { pixTipo: e.pix_tipo as string, pixChave: e.pix_chave as string, pixTitular: e.pix_titular as string, pixCidade: e.pix_cidade as string } : null,
     convidados, publico,
@@ -119,7 +120,7 @@ export type EventoGestao = ReturnType<typeof visaoGestao>;
 export function visaoGeral(e: EventoCompleto) {
   return {
     ...base(e), homenageado: e.homenageado && nomePublico(e.homenageado), organizador: e.organizador && nomePublico(e.organizador),
-    campanha: e.campanha && { nome: e.campanha.nome, sistema: e.campanha.sistema, minimo: e.campanha.minimo, mestre: nomePublico(e.campanha.mestre) },
+    campanha: e.campanha && { nome: e.campanha.nome, jogo: e.campanha.jogo, sistema: e.campanha.sistema, minimo: e.campanha.minimo, mestre: nomePublico(e.campanha.mestre) },
     convidados: e.convidados.map((c) => ({ nome: nomePublico(c.nome), resposta: c.resposta, adultos: c.adultos, criancas: c.criancas, personagem: c.personagem, mestre: c.pessoaId === e.campanha?.mestreId })),
     itens: e.itens.map((i) => ({ id: i.id, categoria: i.categoria, nome: i.nome, quantidade: i.quantidade, responsavel: i.responsavel && nomePublico(i.responsavel) })),
     despesas: e.despesas.map((d) => ({ id: d.id, quem: nomePublico(d.quem), descricao: d.descricao, valor: d.valor })),
@@ -232,10 +233,10 @@ const SQL_EVENTOS = `SELECT e.id, e.modulo, e.titulo, e.em, e.local, e.status, e
     coalesce(m.papel = 'admin' OR e.organizador_id = $1 OR k.mestre_id = m.id, false) AS gere, e.token,
     CASE WHEN e.campanha_id IS NULL THEN eu.token ELSE (SELECT j.token FROM campanha_jogadores j WHERE j.campanha_id = e.campanha_id AND j.pessoa_id = m.id) END AS "meuToken", eu.resposta AS "minhaResposta",
     e.responder_ate AS "responderAte", e.contas_em IS NOT NULL AS "contasFechadas", e.sorteio_em IS NOT NULL AS sorteado, eu.tirou IS NOT NULL AND eu.visto_em IS NULL AS "verSorteio",
-    (e.dados->>'meta')::int AS meta, k.minimo, k.mestre_id = eu.pessoa_id AS "souMestre",
+    (e.dados->>'meta')::int AS meta, k.minimo, k.jogo, k.sistema, k.mestre_id = eu.pessoa_id AS "souMestre",
     (SELECT count(*) FROM convidados c WHERE c.evento_id = e.id) AS convidados,
     (SELECT count(*) FROM convidados c WHERE c.evento_id = e.id AND c.resposta = 'vou') AS vao,
-    (SELECT count(*) FROM convidados c WHERE c.evento_id = e.id AND c.resposta = 'vou' AND c.pessoa_id <> k.mestre_id) AS jogadores,
+    (SELECT count(*) FROM convidados c WHERE c.evento_id = e.id AND c.resposta = 'vou' AND (k.jogo <> 'rpg' OR c.pessoa_id <> k.mestre_id)) AS jogadores,
     (SELECT count(*) FROM convidados c WHERE c.evento_id = e.id AND c.resposta IS NULL) AS "semResposta",
     (SELECT coalesce(sum(p.valor), 0) FROM pagamentos p WHERE p.evento_id = e.id AND p.situacao = 'pago')::int AS arrecadado,
     (SELECT count(*) FROM pagamentos p WHERE p.evento_id = e.id AND p.situacao = 'em_analise' AND (p.para_id = eu.id OR m.papel = 'admin' OR e.organizador_id = $1)) AS "emAnalise",
@@ -247,12 +248,12 @@ const SQL_EVENTOS = `SELECT e.id, e.modulo, e.titulo, e.em, e.local, e.status, e
 
 export interface ResumoEvento {
   id: string; modulo: TipoEvento; titulo: string; em: string; local: string; status: 'marcado' | 'encerrado' | 'cancelado'; campanhaId: string | null; turmaId: string; turma: string;
-  /** No RPG, é o mestre. Vazio quando quem criou saiu da turma. */
+  /** Nos jogos, é o mestre ou quem organiza o grupo. Vazio quando quem criou saiu da turma. */
   organizador: string | null;
   gere: boolean; token: string | null;
-  /** Link pessoal. No RPG é o do jogador, que reúne todas as sessões. */
+  /** Link pessoal. Nos jogos é o do jogador, que reúne todas as datas. */
   meuToken: string | null; minhaResposta: Resposta | null; responderAte: string | null; contasFechadas: boolean; sorteado: boolean; verSorteio: boolean;
-  meta: number | null; minimo: number | null; souMestre: boolean | null; convidados: number; vao: number; jogadores: number; semResposta: number; arrecadado: number; emAnalise: number; devo: number;
+  meta: number | null; minimo: number | null; jogo: Jogo | null; sistema: string | null; souMestre: boolean | null; convidados: number; vao: number; jogadores: number; semResposta: number; arrecadado: number; emAnalise: number; devo: number;
 }
 /** Uma campanha tem oito sessões criadas: a agenda mostra só a próxima de cada uma. */
 export async function listarEventos(q: Consulta, usuarioId: string, tipos: TipoEvento[]): Promise<ResumoEvento[]> {

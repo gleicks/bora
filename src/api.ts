@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+interface Tecnico { rota: string; mensagem: string; pilha: string }
 export class ErroApi extends Error {
   status: number;
-  constructor(m: string, status: number) { super(m); this.status = status; }
+  /** Hora e pedido, para o registro que aparece na tela. */
+  em = new Date();
+  pedido: string | undefined;
+  /** Código do erro no log do servidor. */
+  codigo: string | undefined;
+  /** Só o dono do servidor recebe. */
+  tecnico: Tecnico | undefined;
+  /** O servidor falhou, em vez de recusar o pedido com um aviso escrito para a pessoa. */
+  falha: boolean;
+  constructor(m: string, status: number, pedido?: string, dados?: { erro?: string; codigo?: string; tecnico?: Tecnico } | null) {
+    super(m);
+    this.status = status;
+    this.pedido = pedido;
+    this.codigo = dados?.codigo;
+    this.tecnico = dados?.tecnico;
+    this.falha = Boolean(dados?.codigo) || (pedido !== undefined && status !== 0 && !dados?.erro);
+  }
 }
 
 export async function api<T = any>(metodo: string, url: string, corpo?: unknown): Promise<T> {
@@ -19,8 +36,8 @@ export async function api<T = any>(metodo: string, url: string, corpo?: unknown)
   }
   const dados = await r.json().catch(() => null);
   // Sessão vencida no meio do uso: a área do organizador volta para o login.
-  if (r.status === 401 && url !== '/api/eu' && url !== '/api/login') window.dispatchEvent(new Event('sessao-expirada'));
-  if (!r.ok) throw new ErroApi(dados?.erro ?? 'O servidor não respondeu como esperado. Tente de novo.', r.status);
+  if (r.status === 401 && url !== '/api/eu' && !url.startsWith('/api/login')) window.dispatchEvent(new Event('sessao-expirada'));
+  if (!r.ok) throw new ErroApi(dados?.erro ?? 'O servidor não respondeu como esperado. Tente de novo.', r.status, `${metodo} ${url}`, dados);
   return dados as T;
 }
 

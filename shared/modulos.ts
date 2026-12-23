@@ -1,10 +1,10 @@
-export const IDS_EVENTOS = ['churrasco', 'almoco', 'amigo', 'festa', 'vaquinha', 'rpg'] as const;
+export const IDS_EVENTOS = ['churrasco', 'almoco', 'amigo', 'festa', 'vaquinha', 'jogo'] as const;
 export type TipoEvento = (typeof IDS_EVENTOS)[number];
 
 /** O que uma instalação pode ligar ou desligar em MODULOS. Aniversário reúne a festa e a vaquinha. */
-export const MODULOS = ['boloes', 'churrasco', 'almoco', 'amigo', 'aniversario', 'rpg'] as const;
+export const MODULOS = ['boloes', 'churrasco', 'almoco', 'amigo', 'aniversario', 'games'] as const;
 export type Modulo = (typeof MODULOS)[number];
-export const moduloDe = (t: TipoEvento): Modulo => (t === 'festa' || t === 'vaquinha' ? 'aniversario' : t);
+export const moduloDe = (t: TipoEvento): Modulo => (t === 'festa' || t === 'vaquinha' ? 'aniversario' : t === 'jogo' ? 'games' : t);
 
 /** Na ordem do cabeçalho. `cor` é a cor exata da peça na logo; `curto` é o nome no celular. */
 export const INFO_MODULOS: { id: Modulo; nome: string; curto?: string; cor: string; tipos: TipoEvento[] }[] = [
@@ -13,7 +13,7 @@ export const INFO_MODULOS: { id: Modulo; nome: string; curto?: string; cor: stri
   { id: 'amigo', nome: 'Amigo secreto', curto: 'Amigo', cor: '#118f68', tipos: ['amigo'] },
   { id: 'aniversario', nome: 'Aniversário', curto: 'Niver', cor: '#f55c86', tipos: ['festa', 'vaquinha'] },
   { id: 'boloes', nome: 'Bolões', cor: '#2776df', tipos: [] },
-  { id: 'rpg', nome: 'RPG', cor: '#8147c7', tipos: ['rpg'] },
+  { id: 'games', nome: 'Games', cor: '#8147c7', tipos: ['jogo'] },
 ];
 
 export interface InfoEvento { nome: string; novo: string; descricao: string; cor: string }
@@ -24,12 +24,14 @@ export const EVENTOS: Record<TipoEvento, InfoEvento> = {
   amigo: { nome: 'Amigo secreto', novo: 'Novo amigo secreto', descricao: 'Sorteio com restrições e lista de desejos. Nem quem organiza vê os pares.', cor: '#0f7a55' },
   festa: { nome: 'Aniversário', novo: 'Nova festa de aniversário', descricao: 'Presença, quem leva o quê, lista de presentes e divisão dos gastos.', cor: '#c92b60' },
   vaquinha: { nome: 'Vaquinha surpresa', novo: 'Nova vaquinha surpresa', descricao: 'Junta o dinheiro do presente. O aniversariante não vê em lugar nenhum.', cor: '#a02a78' },
-  rpg: { nome: 'RPG', novo: 'Nova campanha de RPG', descricao: 'Sessões que se repetem, presença por sessão e resumo do que aconteceu.', cor: '#6f3cb8' },
+  jogo: { nome: 'Games', novo: 'Novo jogo', descricao: 'RPG, tabuleiro, cartas, futebol, vôlei e outros, com datas que se repetem e presença em cada uma.', cor: '#6f3cb8' },
 };
 
 /** Lê MODULOS, uma lista separada por vírgula. Vazia, liga todos; no público, Bolões só entra se for escrito. */
 export function lerModulos(texto: string | undefined, publico: boolean): Modulo[] {
-  const pedidos = (texto ?? '').split(',').map((m) => m.trim().toLowerCase()).filter(Boolean);
+  const pedidos = (texto ?? '').split(',').map((m) => m.trim().toLowerCase()).filter(Boolean)
+    // O nome do módulo até a versão 0.0.2: quem já tem MODULOS escrito não precisa mudar.
+    .map((m) => (m === 'rpg' ? 'games' : m));
   const errado = pedidos.find((p) => !MODULOS.includes(p as Modulo));
   if (errado) throw new Error(`MODULOS tem "${errado}", que não existe. Use: ${MODULOS.join(', ')}.`);
   return pedidos.length ? MODULOS.filter((m) => pedidos.includes(m)) : MODULOS.filter((m) => !(publico && m === 'boloes'));

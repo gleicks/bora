@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Modo } from './acesso.ts';
 import { abrirSessao, exigirDono, exigirLogin, gerarHash, lerSessao, novoToken } from './auth.ts';
 import type { Banco, Linha } from './db.ts';
+import { concluirEntrada } from './duas-etapas.ts';
 import { Aviso } from './erros.ts';
 import { enderecoGoogle, identificar, type ConfigGoogle } from './google.ts';
 import { entrarNaTurma } from './rotas-convites.ts';
@@ -138,8 +139,8 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
       u = await gravar(db.q, g, false);
     }
     if (!u.aprovado) return avisar('pendente');
-    await abrirSessao(db, reply, seguro, u.id);
-    return reply.redirect(volta);
+    // O Google prova quem é a pessoa, mas não dispensa o código de quem o ligou.
+    return await concluirEntrada(db, reply, seguro, u) === 'codigo' ? avisar('codigo') : reply.redirect(volta);
   });
 
   /** O e-mail confirmado pelo Google vale mais que um pedido de conta ainda sem resposta, que qualquer um poderia ter feito. */

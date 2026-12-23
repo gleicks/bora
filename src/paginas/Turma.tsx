@@ -31,7 +31,7 @@ export function Turma() {
   const confirmar = useConfirmar();
   const { ocupado, executar } = useAcao();
   if (!g) return <Carregando erro={erro} tentar={recarregar} />;
-  // As sessões de RPG ficam dentro da campanha, que aparece uma vez só.
+  // As datas de um jogo ficam dentro dele, que aparece uma vez só.
   const lista = [...g.boloes.map(deBolao), ...g.eventos.filter((e) => !e.campanhaId).map(deEvento)];
   const abertos = lista.filter((m) => m.ativo).sort(porData);
   const passados = lista.filter((m) => !m.ativo).sort((a, b) => porData(b, a));
@@ -69,7 +69,7 @@ export function Turma() {
           ? (
             <div className="space-y-8">
               {abertos.length > 0 && <section><h2 className="mb-3 text-xl">Marcados</h2><TabelaMarcados rotulo="Eventos marcados" itens={abertos} geral /></section>}
-              {g.campanhas.length > 0 && <section><h2 className="mb-3 text-xl">Campanhas de RPG</h2><TabelaCampanhas itens={g.campanhas} /></section>}
+              {g.campanhas.length > 0 && <section><h2 className="mb-3 text-xl">Jogos</h2><TabelaCampanhas itens={g.campanhas} /></section>}
               {passados.length > 0 && <section><h2 className="mb-3 text-xl">Já passaram</h2><TabelaMarcados rotulo="Eventos que já passaram" itens={passados} geral /></section>}
             </div>
           )

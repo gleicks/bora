@@ -1,6 +1,7 @@
 import { Check, Clock, Minus, RefreshCw, X } from 'lucide-react';
 import { api } from '../api.ts';
 import { TIPOS_PIX } from '../../shared/pix.ts';
+import { falhaDoSistema, TelaErro, useMostrarErro } from './erro.tsx';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 // Avisos
@@ -61,6 +62,7 @@ export function ProvedorConfirmar({ children }: { children: ReactNode }) {
 /** Executa uma ação mostrando progresso, sucesso e erro. */
 export function useAcao() {
   const avisar = useAviso();
+  const mostrarErro = useMostrarErro();
   const [ocupado, setOcupado] = useState(false);
   const executar = useCallback(async (fn: () => Promise<unknown>, sucesso?: string): Promise<boolean> => {
     setOcupado(true);
@@ -69,12 +71,13 @@ export function useAcao() {
       if (sucesso) avisar(sucesso);
       return true;
     } catch (e) {
-      avisar((e as Error).message, true);
+      if (falhaDoSistema(e)) mostrarErro(e as Error);
+      else avisar((e as Error).message, true);
       return false;
     } finally {
       setOcupado(false);
     }
-  }, [avisar]);
+  }, [avisar, mostrarErro]);
   return { ocupado, executar };
 }
 
@@ -201,14 +204,10 @@ export function Papel({ children, className = '' }: { children: ReactNode; class
 }
 
 export function Carregando({ erro, tentar }: { erro?: Error | null; tentar?: () => void }) {
+  if (erro) return <TelaErro erro={erro} tentar={tentar} />;
   return (
-    <div className="mx-auto max-w-xl px-4 py-16 text-center" role="status">
-      {erro ? (
-        <>
-          <p className="text-lg font-semibold">{erro.message}</p>
-          {tentar && <button type="button" className="botao mt-4" onClick={tentar}>Tentar de novo</button>}
-        </>
-      ) : <><span className="sr-only">Carregando</span><div aria-hidden className="space-y-3"><div className="esqueleto h-24" /><div className="esqueleto h-16" /><div className="esqueleto h-16" /></div></>}
+    <div className="mx-auto max-w-xl px-4 py-16" role="status">
+      <span className="sr-only">Carregando</span><div aria-hidden className="space-y-3"><div className="esqueleto h-24" /><div className="esqueleto h-16" /><div className="esqueleto h-16" /></div>
     </div>
   );
 }

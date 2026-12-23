@@ -53,9 +53,11 @@ export function interpretar(l: Loteria, r: any, fonte: ResultadoCaixa['fonte'] =
     if (!acertos && !doExtra) continue;
     rateio.push({ sorteio, acertos: acertos ? Number(acertos[1]) : null, valor });
   }
+  const concurso = Number(r.numero);
+  if (!Number.isInteger(concurso) || concurso < 1) throw new Error('A resposta não traz o número do concurso.');
   const proxima = dataIso(r.dataProximoConcurso);
   return {
-    concurso: Number(r.numero),
+    concurso,
     dezenas, dezenas2, extra, rateio, faixas,
     data: dataIso(r.dataApuracao),
     local: String(r.nomeMunicipioUFSorteio ?? '').replace(/\s+/g, ' ').trim(),
@@ -88,22 +90,48 @@ export function interpretarAberta(l: Loteria, r: any): ResultadoCaixa {
   }, 'aberta');
 }
 
-async function consultar(url: string, traduzir: (r: any) => ResultadoCaixa, concurso?: number): Promise<ResultadoCaixa | null> {
+type Resposta = { valor: ResultadoCaixa | null; lenta: boolean };
+/** Consultas do último concurso que estão falhando. O log avisa quando começa e quando volta, sem repetir a cada tentativa. */
+const falhando = new Set<string>();
+
+async function consultar(url: string, traduzir: (r: any) => ResultadoCaixa, concurso?: number): Promise<Resposta> {
   try {
     const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      await r.body?.cancel();
+      throw Object.assign(new Error(`resposta ${r.status}`), { http: true });
+    }
     const lido = traduzir(await r.json());
-    return concurso && lido.concurso !== concurso ? null : lido;
+    if (concurso && lido.concurso !== concurso) return { valor: null, lenta: false };
+    if (falhando.delete(url)) console.warn(`Consulta de resultado voltou a funcionar (${url}).`);
+    return { valor: lido, lenta: false };
   } catch (e) {
-    console.warn(`Consulta de resultado falhou (${url}): ${(e as Error).message}`);
-    return null;
+    const { name, message, http } = e as Error & { http?: boolean };
+    // Para um concurso que ainda não saiu, a Caixa também responde 500: isso não é uma falha.
+    if (!(http && concurso) && !falhando.has(url)) {
+      if (!concurso) falhando.add(url);
+      console.warn(`Consulta de resultado falhou (${url}): ${message}`);
+    }
+    // Só rede fora e demora contam: são elas que fazem quem está na tela esperar.
+    return { valor: null, lenta: name === 'TimeoutError' || (name === 'TypeError' && message === 'fetch failed') };
   }
 }
 
+const PAUSA = 2 * 60_000;
 /** Consulta a Caixa e, se ela falhar, a API aberta. Devolve null se nenhuma tiver o concurso. */
-export const buscarResultado: BuscarCaixa = async (l, concurso) =>
-  (await consultar(`${ENDERECO}/${CAMINHO[l.id]}${concurso ? `/${concurso}` : ''}`, (r) => interpretar(l, r), concurso))
-  ?? consultar(`${ENDERECO_ABERTO}/${CAMINHO[l.id]}/${concurso ?? 'latest'}`, (r) => interpretarAberta(l, r), concurso);
+export function criarBusca(agora = Date.now): BuscarCaixa {
+  let caixaVolta = 0;
+  return async (l, concurso) => {
+    // A Caixa sem responder custa 8 segundos por consulta. Depois da primeira, vai direto à reserva por 2 minutos.
+    if (agora() >= caixaVolta) {
+      const { valor, lenta } = await consultar(`${ENDERECO}/${CAMINHO[l.id]}${concurso ? `/${concurso}` : ''}`, (r) => interpretar(l, r), concurso);
+      if (valor) return valor;
+      if (lenta) caixaVolta = agora() + PAUSA;
+    }
+    return (await consultar(`${ENDERECO_ABERTO}/${CAMINHO[l.id]}/${concurso ?? 'latest'}`, (r) => interpretarAberta(l, r), concurso)).valor;
+  };
+}
+export const buscarResultado = criarBusca();
 
 const MINUTO = 60_000;
 /**

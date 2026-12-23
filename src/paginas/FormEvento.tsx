@@ -3,9 +3,10 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { EventoGestao } from '../../server/eventos.ts';
 import { CAMPOS_CHURRASCO, FONTE_CHURRASCO, PADRAO_CHURRASCO } from '../../shared/churrasco.ts';
+import { termos } from '../../shared/jogos.ts';
 import { EVENTOS, IDS_EVENTOS, type TipoEvento } from '../../shared/modulos.ts';
 import { proximoAniversario } from '../../shared/sessoes.ts';
-import { api, useDados } from '../api.ts';
+import { api, ErroApi, useDados } from '../api.ts';
 import { centavos, doCampo, paraCampo, valorCampo } from '../formato.ts';
 import { Campo, CamposPix, Carregando, Papel, useAcao, useAviso } from '../ui/base.tsx';
 import { COM_ITENS } from '../ui/evento.tsx';
@@ -15,13 +16,13 @@ import type { DadosTurma } from './Turma.tsx';
 export function FormEvento() {
   const { id, turmaId, tipo } = useParams();
   if (id) return <Editar id={id} />;
-  if (!IDS_EVENTOS.includes(tipo as TipoEvento)) return <Carregando erro={new Error('Este tipo de evento não existe.')} />;
+  if (!IDS_EVENTOS.includes(tipo as TipoEvento)) return <Carregando erro={new ErroApi('Este tipo de evento não existe.', 404)} />;
   return <Novo turmaId={turmaId!} tipo={tipo as TipoEvento} />;
 }
 function Novo({ turmaId, tipo }: { turmaId: string; tipo: TipoEvento }) {
   const { dados: g, erro, recarregar } = useDados<DadosTurma>(`/api/turmas/${turmaId}`);
   if (!g) return <Carregando erro={erro} tentar={recarregar} />;
-  return tipo === 'rpg' ? <FormCampanha turma={g} /> : <Formulario key={tipo} tipo={tipo} turma={g} />;
+  return tipo === 'jogo' ? <FormCampanha turma={g} /> : <Formulario key={tipo} tipo={tipo} turma={g} />;
 }
 function Editar({ id }: { id: string }) {
   const { dados: e, erro, recarregar } = useDados<EventoGestao>(`/api/eventos/${id}`);
@@ -73,7 +74,7 @@ function Formulario({ tipo, e, turma }: { tipo: TipoEvento; e?: EventoGestao; tu
   return (
     <main className="mx-auto max-w-2xl px-4 py-4">
       <Link to={e ? `/eventos/${e.id}` : `/turmas/${turma!.id}/novo`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> {e ? e.titulo : 'Tipos de evento'}</Link>
-      <h1 className="mb-5 text-3xl">{e ? (tipo === 'rpg' ? 'Editar sessão' : 'Editar evento') : info.novo}</h1>
+      <h1 className="mb-5 text-3xl">{e ? (e.campanha ? `Editar ${termos(e.campanha.jogo).encontro}` : 'Editar evento') : info.novo}</h1>
       <Papel>
         <form onSubmit={enviar} className="space-y-5">
           {!e && aniversario && (

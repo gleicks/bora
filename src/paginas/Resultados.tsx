@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { ResultadoCaixa } from '../../server/caixa.ts';
 import { LOTERIAS, type Loteria, type LoteriaId } from '../../shared/loterias.ts';
-import { useDados } from '../api.ts';
+import { ErroApi, useDados } from '../api.ts';
 import { diaDe, plural, reais, reaisCurto } from '../formato.ts';
 import { Campo, Carregando, Papel } from '../ui/base.tsx';
 import { Trevo } from '../ui/marca.tsx';
@@ -67,7 +67,7 @@ export function Resultados() {
 export function Resultado() {
   const { loteria, concurso } = useParams();
   const l = Object.hasOwn(LOTERIAS, loteria ?? '') ? LOTERIAS[loteria as LoteriaId] : null;
-  if (!l) return <Carregando erro={new Error('Esta loteria não existe.')} />;
+  if (!l) return <Carregando erro={new ErroApi('Esta loteria não existe.', 404)} />;
   return <Concurso key={l.id} l={l} concurso={concurso} />;
 }
 

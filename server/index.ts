@@ -37,8 +37,8 @@ const app = await criarApp({ db, modo: MODO as Modo, modulos, google, seguro: CO
 await app.listen({ host: '0.0.0.0', port: Number(PORT) });
 console.log(`BORA no ar na porta ${PORT}.`);
 
-// As sessões de RPG que passam dão lugar a novas, sem depender de alguém abrir a campanha.
-const manter = () => manterSessoes(db).catch((e) => console.error('Não foi possível criar as próximas sessões de RPG:', e));
+// As sessões de jogo que passam dão lugar a novas, sem depender de alguém abrir a campanha.
+const manter = () => manterSessoes(db).catch((e) => console.error('Não foi possível criar as próximas sessões de jogo:', e));
 void manter();
 const relogio = setInterval(manter, 6 * 3600_000);
 

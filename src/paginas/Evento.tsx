@@ -2,12 +2,13 @@ import { ArrowLeft, CopyPlus, Link2, MessageCircle, Pencil, Plus, Trash2, UserRo
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { EventoGestao } from '../../server/eventos.ts';
+import { termos } from '../../shared/jogos.ts';
 import { CATEGORIAS, EVENTOS, moduloDe, type Categoria } from '../../shared/modulos.ts';
 import { api, useDados } from '../api.ts';
 import { centavos, diaHora, doCampo, linkWhatsApp, plural, reais } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
-import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
+import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
 import { useUsuario } from './Area.tsx';
 import type { DadosTurma } from './Turma.tsx';
 
@@ -96,7 +97,7 @@ export function Evento() {
           {e.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{e.recado}</p></Papel>}
           {!e.campanha && <button type="button" className="botao w-full" onClick={() => setRepetindo(true)}><CopyPlus size={18} aria-hidden /> Repetir em outra data</button>}
           {e.token && <TrocarLink url={`/api/eventos/${e.id}/novo-link`} de="do evento" texto="Trocar link do evento" pronto={setDados} className="botao w-full" />}
-          {marcado && <button type="button" className="botao botao-perigo w-full" onClick={() => setCancelando(true)}>Cancelar {e.campanha ? 'sessão' : vaquinha ? 'vaquinha' : 'evento'}</button>}
+          {marcado && <button type="button" className="botao botao-perigo w-full" onClick={() => setCancelando(true)}>Cancelar {e.campanha ? termos(e.campanha.jogo).encontro : vaquinha ? 'vaquinha' : 'evento'}</button>}
         </div>
       </main>
       {repetindo && <Repetir e={e} aoFechar={() => setRepetindo(false)} />}
@@ -132,7 +133,7 @@ function Pessoas({ e, setDados }: Props) {
   return (
     <Papel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl">{e.campanha ? 'Mesa' : 'Convidados'}</h2>
+        <h2 className="text-xl">{!e.campanha ? 'Convidados' : e.campanha.jogo === 'rpg' ? 'Mesa' : 'Quem joga'}</h2>
         <div className="flex flex-wrap gap-2">
           {marcado && e.modulo !== 'vaquinha' && e.convidados.length > 0 && <button type="button" className="botao botao-pequeno" onClick={() => void copiar(resumoDoEvento(e), 'Resumo copiado. Cole na conversa da turma.')}><MessageCircle size={18} aria-hidden /> Copiar resumo</button>}
           {marcado && !e.campanha && <button type="button" className="botao botao-pequeno" onClick={() => setIncluindo(true)}><Plus size={18} aria-hidden /> Convidar</button>}
@@ -146,7 +147,7 @@ function Pessoas({ e, setDados }: Props) {
             <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
               <div className="min-w-40 flex-1">
                 <button type="button" className="py-1 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => setAberta(c.id)}>{c.nome}</button>
-                <p className="text-lapis empty:hidden">{[c.mestre && 'Mestre', c.personagem, acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_ITENS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
+                <p className="text-lapis empty:hidden">{[e.campanha && papelNoJogo(e.campanha.jogo, c), acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_ITENS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
                 {c.restricao && <p className="text-[0.9375rem]"><strong>Restrição:</strong> {c.restricao}</p>}
               </div>
               {e.modulo !== 'vaquinha' && <Presenca resposta={c.resposta} />}
@@ -419,7 +420,7 @@ function Resumo({ e, setDados }: Props) {
   return (
     <Papel>
       <form className="space-y-3" onSubmit={(ev) => { ev.preventDefault(); const resumo = new FormData(ev.currentTarget).get('resumo'); void executar(async () => setDados(await api('PUT', `/api/eventos/${e.id}/resumo`, { resumo })), 'Resumo salvo.'); }}>
-        <Campo rotulo="Resumo da sessão" dica="Todos os jogadores leem este texto."><textarea className="campo min-h-56" name="resumo" defaultValue={e.resumo} maxLength={5000} disabled={e.status === 'cancelado'} /></Campo>
+        <Campo rotulo={`Resumo da ${termos(e.campanha!.jogo).encontro}`} dica="Todos os jogadores leem este texto."><textarea className="campo min-h-56" name="resumo" defaultValue={e.resumo} maxLength={5000} disabled={e.status === 'cancelado'} /></Campo>
         <button className="botao botao-principal" disabled={ocupado || e.status === 'cancelado'}>Salvar resumo</button>
       </form>
     </Papel>
@@ -430,12 +431,12 @@ function Cancelar({ e, setDados, aoFechar }: Props & { aoFechar: () => void }) {
   const ir = useNavigate();
   const { ocupado, executar } = useAcao();
   const confirmar = useConfirmar();
-  const nome = e.campanha ? 'sessão' : EVENTOS[e.modulo].nome.toLowerCase();
+  const nome = e.campanha ? termos(e.campanha.jogo).encontro : EVENTOS[e.modulo].nome.toLowerCase();
   const vazio = !e.campanha && !e.despesas.length && !e.pagamentos.length && !e.sorteio.numero;
   return (
     <Dialogo titulo={`Cancelar ${nome}`} aoFechar={aoFechar}>
       <form className="space-y-4" onSubmit={async (ev) => { ev.preventDefault(); const motivo = new FormData(ev.currentTarget).get('motivo'); if (await executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/situacao`, { status: 'cancelado', motivo })), 'Cancelado.')) aoFechar(); }}>
-        <p>{e.campanha ? 'A sessão não volta depois.' : 'Dá para reabrir depois, se os planos mudarem.'}{e.pagamentos.length > 0 && ' A devolução do que já foi pago é feita por você.'} O motivo aparece para todos no histórico, mas ninguém recebe aviso automático.</p>
+        <p>{e.campanha ? `A ${nome} não volta depois.` : 'Dá para reabrir depois, se os planos mudarem.'}{e.pagamentos.length > 0 && ' A devolução do que já foi pago é feita por você.'} O motivo aparece para todos no histórico, mas ninguém recebe aviso automático.</p>
         <Campo rotulo="Motivo"><input className="campo" name="motivo" minLength={3} maxLength={200} required data-foco /></Campo>
         <button className="botao botao-perigo w-full" disabled={ocupado}>Cancelar {nome}</button>
         {vazio && <button type="button" className="link min-h-11 w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Excluir este evento?', texto: 'Ele some por completo, inclusive para quem já tem o link.', acao: 'Excluir evento' })) void executar(async () => { await api('DELETE', `/api/eventos/${e.id}`); await ir(`/turmas/${e.turmaId}`, { replace: true }); }, 'Evento excluído.'); }}>Foi criado por engano? Excluir sem deixar registro</button>}

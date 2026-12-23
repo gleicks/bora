@@ -30,6 +30,8 @@ export function bancoPostgres(): Banco {
   const pool = new pg.Pool({
     ...(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {}),
     max: 10,
+    // Sem isso, um banco travado deixaria os pedidos esperando para sempre.
+    connectionTimeoutMillis: 10_000,
   });
   pool.on('error', (e) => console.error('Conexão ociosa com o banco caiu:', e.message));
   const tx: Banco['tx'] = async (fn) => {

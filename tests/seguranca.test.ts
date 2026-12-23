@@ -86,7 +86,7 @@ test('trocar o link fecha o anterior na hora', async () => {
   const texto = JSON.stringify(await ok('', 'GET', `/api/publico/evento/${geral}`));
   assert.ok(texto.includes('Trocou o link pessoal') && !texto.includes(novo) && !texto.includes('Prado'));
 
-  const { id: k } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'K', mestreId: t.p.Dono, inicio: daqui(24), frequencia: 'semanal', jogadorIds: [t.p.Ana] });
+  const { id: k } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'K', jogo: 'rpg', mestreId: t.p.Dono, inicio: daqui(24), frequencia: 'semanal', jogadorIds: [t.p.Ana] });
   const j = (await ok(dono, 'GET', `/api/campanhas/${k}`)).jogadores.find((x: any) => x.nome === 'Ana Prado');
   const [sessao] = await db.q('SELECT c.token FROM convidados c JOIN eventos e ON e.id = c.evento_id WHERE e.campanha_id = $1 AND c.pessoa_id = $2 LIMIT 1', [k, t.p.Ana]);
   await ok(dono, 'POST', `/api/jogadores/${j.id}/novo-link`);
@@ -194,7 +194,7 @@ test('convidado oferece um item, evento cancelado reabre e repetir copia pessoas
 
 test('sessão com recado próprio não some quando a regra da campanha muda; sessão cancelada não volta', async () => {
   const t = await turmaCom();
-  const regra = { nome: 'K', mestreId: t.p.Dono, inicio: daqui(24), frequencia: 'semanal' };
+  const regra = { nome: 'K', jogo: 'rpg', mestreId: t.p.Dono, inicio: daqui(24), frequencia: 'semanal' };
   const { id: k } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { ...regra, jogadorIds: [] });
   const s = (await ok(dono, 'GET', `/api/campanhas/${k}`)).sessoes;
   await ok(dono, 'PUT', `/api/eventos/${s[1].id}`, { titulo: 'K', em: s[1].em, recado: 'Levar dados' });

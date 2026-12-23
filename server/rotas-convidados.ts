@@ -1,16 +1,18 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { termos } from '../shared/jogos.ts';
 import { moduloDe, type Modulo } from '../shared/modulos.ts';
 import { enviarArquivo, tipoReal } from './arquivos.ts';
 import { confere, gerarHash, lerSessao } from './auth.ts';
 import { nomePublico } from './boloes.ts';
 import { carregarCampanha, visaoJogador } from './campanhas.ts';
+import { decifrar } from './cofre.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar, carregarEvento, COM_ITENS, incluirDespesa, mudarPagamento, removerDespesa, travarEvento, visaoConvidado, visaoGeral } from './eventos.ts';
 import { responder, type CorpoPresenca } from './presenca.ts';
 import { camposDespesa, camposItem, camposPagamento, camposPixProprio, camposPresenca, enderecoWeb, incluirItens, incluirPresente, inteiro, objeto, retirarPresente, texto, trocarPix, uuid, type CorpoPagamento } from './rotas-eventos.ts';
 import type { CorpoPix } from './rotas-turmas.ts';
-import { chaveSorteio, decifrar, PIN_MAXIMO } from './sorteio.ts';
+import { chaveSorteio, PIN_MAXIMO } from './sorteio.ts';
 
 const params = { type: 'object', properties: { token: { type: 'string', pattern: '^[A-Za-z0-9_-]{24}$' }, id: uuid } };
 type T = { Params: { token: string } };
@@ -194,12 +196,12 @@ export async function rotasConvidados(app: FastifyInstance, { db, modulos }: { d
     return r;
   });
 
-  // RPG: um link por campanha
+  // Games: um link por grupo ou campanha
 
   const mesa = '/api/publico/jogador/:token';
   async function jogador(token: string) {
-    const [j] = await db.q('SELECT j.id, j.turma_id, j.campanha_id, j.pessoa_id, p.nome, k.mestre_id = j.pessoa_id AS mestre FROM campanha_jogadores j JOIN pessoas p ON p.id = j.pessoa_id JOIN campanhas k ON k.id = j.campanha_id WHERE j.token = $1', [token]);
-    if (!j || !ligado('rpg')) throw naoEncontrado('Jogador');
+    const [j] = await db.q('SELECT j.id, j.turma_id, j.campanha_id, j.pessoa_id, p.nome, k.jogo, k.mestre_id = j.pessoa_id AS mestre FROM campanha_jogadores j JOIN pessoas p ON p.id = j.pessoa_id JOIN campanhas k ON k.id = j.campanha_id WHERE j.token = $1', [token]);
+    if (!j || !ligado('jogo')) throw naoEncontrado('Jogador');
     return j;
   }
   async function naMesa(token: string, fn: (q: Consulta, j: Linha) => Promise<unknown>) {
@@ -224,7 +226,7 @@ export async function rotasConvidados(app: FastifyInstance, { db, modulos }: { d
     await responder(q, chave, e, c.id, req.body, nomePublico(j.nome), true);
   }));
   app.post<TId & { Body: { resumo: string } }>(`${mesa}/sessoes/:id/resumo`, { schema: { params, body: objeto({ resumo: texto(5000) }, ['resumo']) } }, (req) => naMesa(req.params.token, async (q, j) => {
-    if (!j.mestre) throw new Aviso('Só o mestre escreve o resumo.', 403);
+    if (!j.mestre) throw new Aviso(`Só o ${termos(j.jogo).mestre} escreve o resumo.`, 403);
     const e = await sessao(q, j, req.params.id, VALENDO);
     await q('UPDATE eventos SET resumo = $2 WHERE id = $1', [e.id, req.body.resumo.trim()]);
   }));

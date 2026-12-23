@@ -86,7 +86,8 @@ test('aniversário: hoje conta, vira o ano e 29/02 tem data todo ano', () => {
 test('módulos: no público, Bolões só liga se for pedido; nome errado é recusado', () => {
   assert.ok(lerModulos('', false).includes('boloes'));
   assert.ok(!lerModulos(undefined, true).includes('boloes'));
-  assert.deepEqual(lerModulos('rpg, Churrasco', true), ['churrasco', 'rpg']);
+  assert.deepEqual(lerModulos('games, Churrasco', true), ['churrasco', 'games']);
+  assert.deepEqual(lerModulos('rpg', true), ['games'], 'o nome antigo continua valendo');
   assert.throws(() => lerModulos('bingo', false), /bingo/);
   const luz = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i]!, 0);
   for (const e of Object.values(EVENTOS)) assert.ok(1.05 / (luz(e.cor) + 0.05) >= 4.5, `${e.nome} sem contraste`);

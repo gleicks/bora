@@ -5,12 +5,12 @@ import { Link, useLocation, useParams } from 'react-router';
 import type { EventoConvidado, EventoGeral } from '../../server/eventos.ts';
 import { CATEGORIAS } from '../../shared/modulos.ts';
 import { pixCopiaECola } from '../../shared/pix.ts';
-import { api, useDados } from '../api.ts';
+import { api, ErroApi, useDados } from '../api.ts';
 import { centavos, diaHora, plural, reais, valorCampo } from '../formato.ts';
 import { Campo, Carregando, Papel, Situacao, useAcao, useAviso, useCopiar } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
-import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, PorNaAgenda, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
+import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, PorNaAgenda, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
 import { Marca } from '../ui/marca.tsx';
 import { FormDespesa, FormPresente, porCategoria } from './Evento.tsx';
 
@@ -30,7 +30,7 @@ export function VoltarOuTurma({ turma }: { turma: string }) {
     </>
   );
 }
-export const linkInvalido = (erro: { status: number } & Error | null) => (erro?.status === 404 || erro?.status === 400 ? new Error('Este link não vale mais ou foi copiado pela metade. Peça outro ao organizador.') : erro);
+export const linkInvalido = (erro: ErroApi | null) => (erro?.status === 404 || erro?.status === 400 ? new ErroApi('Este link não vale mais ou foi copiado pela metade. Peça outro ao organizador.', 404) : erro);
 
 export function PaginaEvento({ pessoal }: { pessoal?: boolean }) {
   const { token } = useParams();
@@ -64,11 +64,11 @@ export function PaginaEvento({ pessoal }: { pessoal?: boolean }) {
           {e.resumo && <Papel><h2 className="mb-1 text-xl">O que aconteceu</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{e.resumo}</p></Papel>}
           {comItens && <Gastos e={e} meu={meu} />}
           <Papel>
-            <h2 className="mb-1 text-xl">{vaquinha ? 'Quem foi convidado' : e.campanha ? 'Mesa' : 'Convidados'}</h2>
+            <h2 className="mb-1 text-xl">{vaquinha ? 'Quem foi convidado' : !e.campanha ? 'Convidados' : e.campanha.jogo === 'rpg' ? 'Mesa' : 'Quem joga'}</h2>
             <ul className="divide-y divide-linha">
               {e.convidados.map((c, i) => (
                 <li key={i} className="flex items-center justify-between gap-3 py-2.5">
-                  <span><span className="font-semibold">{c.nome}</span><span className="block text-[0.9375rem] text-lapis empty:hidden">{[c.mestre && 'Mestre', c.personagem, acompanhantes(c) && `Mais ${acompanhantes(c)}`].filter(Boolean).join('. ')}</span></span>
+                  <span><span className="font-semibold">{c.nome}</span><span className="block text-[0.9375rem] text-lapis empty:hidden">{[e.campanha && papelNoJogo(e.campanha.jogo, c), acompanhantes(c) && `Mais ${acompanhantes(c)}`].filter(Boolean).join('. ')}</span></span>
                   {!vaquinha && <Presenca resposta={c.resposta} />}
                 </li>
               ))}

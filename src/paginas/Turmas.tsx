@@ -70,7 +70,7 @@ function CriarTurma({ aoFechar }: { aoFechar: () => void }) {
   return (
     <Dialogo titulo="Criar turma" aoFechar={aoFechar}>
       <form onSubmit={enviar} className="space-y-4">
-        <Campo rotulo="Nome da turma" dica="Como Família Souza ou Amigos do RPG."><input className="campo" name="nome" maxLength={80} required data-foco /></Campo>
+        <Campo rotulo="Nome da turma" dica="Como Família Souza ou Amigos do futebol."><input className="campo" name="nome" maxLength={80} required data-foco /></Campo>
         <Campo rotulo="Descrição (opcional)"><input className="campo" name="descricao" maxLength={300} /></Campo>
         <button className="botao botao-principal w-full" disabled={ocupado}>Criar turma</button>
       </form>

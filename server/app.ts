@@ -6,11 +6,14 @@ import rateLimit from '@fastify/rate-limit';
 import estaticos from '@fastify/static';
 import Fastify from 'fastify';
 import { lerModulos, type Modulo } from '../shared/modulos.ts';
+import { PAGINAS } from '../shared/paginas.ts';
 import type { Modo } from './acesso.ts';
 import { LIMITE_ARQUIVO, TIPOS_ARQUIVO } from './arquivos.ts';
-import { rotasAuth } from './auth.ts';
+import { exigirDono, exigirLogin, lerSessao, rotasAuth } from './auth.ts';
 import { buscarResultado, comMemoria, type BuscarCaixa } from './caixa.ts';
 import type { Banco } from './db.ts';
+import { rotasDuasEtapas } from './duas-etapas.ts';
+import { criarRegistro } from './registro.ts';
 import { rotasBoloes } from './rotas-boloes.ts';
 import { rotasCampanhas } from './rotas-campanhas.ts';
 import type { ConfigGoogle } from './google.ts';
@@ -43,14 +46,18 @@ export interface Opcoes {
   /** Entrada com o Google. Sem isso, o botão não aparece. */
   google?: ConfigGoogle | null;
   log?: boolean;
+  /** Pasta com as telas prontas. */
+  dist?: string;
 }
 
-export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', modo === 'publico'), seguro = false, proxies = 0, buscar = comMemoria(buscarResultado), google = null, log = false }: Opcoes) {
+export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', modo === 'publico'), seguro = false, proxies = 0, buscar = comMemoria(buscarResultado), google = null, log = false, dist = fileURLToPath(new URL('../dist/', import.meta.url)) }: Opcoes) {
   const app = Fastify({
     logger: log ? { level: 'warn' } : false,
     // Só acredita no IP informado pelos proxies que realmente existem.
     trustProxy: proxies ? (_ip: string, salto: number) => salto < proxies : false,
     bodyLimit: 256 * 1024,
+    // Quem abre a conexão e não termina o pedido não a segura para sempre. Folga para fotos em internet lenta.
+    requestTimeout: 120_000,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
   });
 
@@ -64,7 +71,7 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
   await app.register(helmet, {
     contentSecurityPolicy: {
       directives: {
-        defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:'],
+        defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:'], fontSrc: ["'self'"],
         objectSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"],
         upgradeInsecureRequests: seguro ? [] : null,
       },
@@ -77,7 +84,8 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
   await app.register(rateLimit, {
     max: 300, timeWindow: '1 minute',
     // Imagens e fontes não contam: várias pessoas no mesmo Wi-Fi dividem um só IP.
-    allowList: (req) => !req.url.startsWith('/api/'),
+    // Vale a rota encontrada, e não o texto do endereço: /%61pi/login chega à mesma rota que /api/login.
+    allowList: (req) => !req.routeOptions.url?.startsWith('/api/'),
     errorResponseBuilder: (_req, ctx) => Object.assign(new Error(`Muitas tentativas seguidas. Aguarde ${ctx.after.replace(/minutes?/, 'min').replace(/seconds?/, 's')} e tente de novo.`), { statusCode: ctx.statusCode }),
   });
 
@@ -86,7 +94,7 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
   app.addHook('onRequest', async (req, reply) => {
     reply.header('X-Robots-Tag', 'noindex, nofollow');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    if (req.is404 || req.routeOptions.url?.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     // Barra envios disparados por outros sites com o cookie do organizador.
     const origem = req.headers.origin;
     if (origem && !['GET', 'HEAD'].includes(req.method) && URL.parse(origem)?.host !== req.headers.host) {
@@ -94,7 +102,8 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
     }
   });
 
-  app.setErrorHandler((erro: any, req, reply) => {
+  const registro = criarRegistro();
+  app.setErrorHandler(async (erro: any, req, reply) => {
     const status = erro.status ?? erro.statusCode ?? 500;
     if (erro.validation) return reply.code(400).send({ erro: 'Confira os campos preenchidos.', detalhe: erro.message });
     if (erro.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ erro: 'O arquivo passa de 6 MB. Envie uma versão menor.' });
@@ -102,8 +111,10 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
     // Caractere nulo: o PostgreSQL recusa, e o engano é de quem enviou.
     if (erro.code === '22021' || erro.code === '22P05') return reply.code(400).send({ erro: 'O texto tem um caractere inválido. Apague e digite de novo.' });
     if (status >= 500 && !erro.status) {
-      console.error(`${req.method} ${req.routeOptions.url ?? '?'} falhou:`, erro);
-      return reply.code(500).send({ erro: 'Algo falhou no servidor. Tente de novo em instantes.' });
+      const { codigo, ...tecnico } = registro.anotar(`${req.method} ${req.routeOptions.url ?? '?'}`, erro);
+      // O caminho dos arquivos e a mensagem do banco ajudam quem ataca. Só o dono do servidor recebe; os outros passam o código a ele.
+      const dono = modo === 'privado' && (await lerSessao(db, req).catch(() => undefined))?.dono_servidor;
+      return reply.code(500).send({ erro: 'Algo falhou no servidor. Tente de novo em instantes.', codigo, ...(dono ? { tecnico } : {}) });
     }
     return reply.code(status).send({ erro: erro.message });
   });
@@ -113,6 +124,11 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
     return { ok: true };
   });
   await app.register(rotasAuth, { db, modo, modulos, seguro });
+  await app.register(rotasDuasEtapas, { db, modo, modulos, seguro });
+  app.get('/api/erros', { preParsing: exigirLogin(db) }, async (req) => {
+    exigirDono(req.usuario, modo);
+    return registro.listar();
+  });
   await app.register(rotasContas, { db, modo, seguro, google });
   await app.register(rotasTurmas, { db, modo, modulos });
   await app.register(rotasConvites, { db, modo, modulos, seguro });
@@ -125,16 +141,19 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
     await app.register(rotasPublicas, { db });
   }
 
-  const dist = fileURLToPath(new URL('../dist/', import.meta.url));
-  if (existsSync(dist)) {
+  const temTelas = existsSync(dist);
+  if (temTelas) {
     await app.register(estaticos, {
-      root: dist, wildcard: false, cacheControl: false,
-      setHeaders: (res, caminho) => { res.header('Cache-Control', caminho.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'); },
+      // A montagem deixa uma cópia comprimida ao lado de cada arquivo de texto.
+      root: dist, wildcard: false, cacheControl: false, preCompressed: true,
+      setHeaders: (res, caminho) => { res.header('Cache-Control', /[\\/]assets[\\/]/.test(caminho) ? 'public, max-age=31536000, immutable' : 'no-cache'); },
     });
+    for (const pagina of PAGINAS) if (pagina !== '/') app.get(pagina, (_req, reply) => reply.sendFile('index.html'));
   }
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith('/api/') || req.method !== 'GET' || !existsSync(dist)) return reply.code(404).send({ erro: 'Endereço não encontrado.' });
-    return reply.sendFile('index.html');
+    // Quem abre no navegador vê a tela de página não encontrada; programas recebem a resposta em JSON.
+    if (temTelas && req.method === 'GET' && req.headers.accept?.includes('text/html')) return reply.code(404).sendFile('index.html');
+    return reply.code(404).send({ erro: 'Endereço não encontrado.' });
   });
   return app;
 }

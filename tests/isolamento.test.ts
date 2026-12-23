@@ -100,3 +100,22 @@ test('nenhuma tabela de turma fica sem regra de linha', async () => {
   assert.deepEqual(soltas.map((l) => l.t), []);
   await assert.rejects(db.q(`INSERT INTO convidados (turma_id, evento_id, pessoa_id, token) VALUES ($1, $2, $3, 'z')`, [t.ana!.turma, t.ana!.evento, t.bia!.pessoa]), /foreign key/);
 });
+
+test('a migração leva as campanhas de RPG para Games', async () => {
+  const b = bancoEmbutido();
+  await migrar(b, '004_contas.sql');
+  const um = async (sql: string, p: unknown[] = []) => (await b.q(`${sql} RETURNING id`, p))[0]!.id as string;
+  const dono = await um(`INSERT INTO usuarios (nome, email, senha_hash) VALUES ('Ana', 'ana@exemplo.com', 'x')`);
+  const turma = await um(`INSERT INTO turmas (nome, criador_id) VALUES ('T', $1)`, [dono]);
+  await b.turma(turma, async (q) => {
+    const [p] = await q(`INSERT INTO pessoas (turma_id, nome) VALUES ($1, 'Ana') RETURNING id`, [turma]);
+    const [k] = await q(`INSERT INTO campanhas (nome, mestre_id, inicio, frequencia) VALUES ('Mina', $1, now(), 'avulsa') RETURNING id`, [p!.id]);
+    await q(`INSERT INTO eventos (modulo, token, titulo, em, campanha_id) VALUES ('rpg', 'r', 'Mina', now(), $1), ('festa', 'f', 'Festa', now(), NULL)`, [k!.id]);
+  });
+  await migrar(b);
+  assert.deepEqual((await b.q('SELECT modulo FROM eventos ORDER BY token')).map((e) => e.modulo), ['festa', 'jogo']);
+  assert.equal((await b.q('SELECT jogo FROM campanhas'))[0]!.jogo, 'rpg');
+  await assert.rejects(b.q(`UPDATE eventos SET modulo = 'jogo' WHERE token = 'f'`), /check constraint/);
+  await assert.rejects(b.q(`UPDATE eventos SET modulo = 'rpg' WHERE token = 'r'`), /check constraint/);
+  await b.fechar();
+});

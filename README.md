@@ -1,6 +1,6 @@
 # BORA
 
-Sistema para amigos e famílias organizarem os eventos do ano. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **RPG**. As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
+Sistema para amigos e famílias organizarem os eventos do ano. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **Games** (RPG, tabuleiro, cartas, futebol, futsal, vôlei e outros). As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
 
 ## Turmas e contas
 
@@ -21,6 +21,12 @@ O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um conta
 
 **Entrar com o Google.** É opcional. Quem já tem conta com senha entra com ela e toca em **Ligar conta Google**, em **Conta**. Ter o mesmo e-mail não basta, para ninguém abrir a conta de outra pessoa.
 
+**Verificação em duas etapas.** É opcional e se liga em **Conta**, com um aplicativo autenticador. A entrada passa a pedir o código também de quem usa o Google. São 10 códigos de reserva, e cada um vale uma vez. Cinco códigos errados travam as tentativas por 15 minutos. Para quem perdeu tudo, o dono do servidor desliga em **Conta**. Se foi o próprio dono, só pelo terminal:
+
+```sh
+docker exec bora-app-1 node server/desligar-duas-etapas.ts email@exemplo.com
+```
+
 ## Como funciona um evento
 
 1. Toque em **Bora marcar**, escolha o tipo e preencha data e local. A turma já entra na lista.
@@ -33,7 +39,9 @@ O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um conta
 | Almoço | Cardápio com responsáveis, restrição alimentar com consentimento e divisão dos gastos |
 | Amigo secreto | Sorteio com restrições, faixa de preço e lista de desejos |
 | Aniversário | Lembrete da data, festa com lista de presentes e vaquinha surpresa |
-| RPG | Campanha com sessões repetidas, presença por sessão, personagem e diário |
+| Games | Datas que se repetem, presença em cada uma, mínimo de jogadores e resumo do que aconteceu |
+
+**Games.** O jogo se escolhe dentro do módulo. O RPG fala em campanha, sessão, mestre e personagem, e o mestre fica fora do mínimo de jogadores. Os outros falam em grupo, partida e organizador, que também joga. Para incluir um jogo, basta uma linha em `shared/jogos.ts` e o ícone em `src/ui/evento.tsx`.
 
 **Divisão dos gastos.** Cada um registra o que pagou. Ao fechar as contas, o BORA calcula poucas transferências para acertar tudo e gera o Pix de cada uma. Reabrir só é possível enquanto ninguém pagou.
 
@@ -48,7 +56,7 @@ O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um conta
 | --- | --- | --- |
 | `/e/...` | A turma toda | O evento, quem vai, itens e gastos. A vaquinha não tem este link |
 | `/v/...` | Uma pessoa | O mesmo, mais a resposta, o Pix e o que é só dela |
-| `/m/...` | Um jogador de RPG | Todas as sessões da campanha |
+| `/m/...` | Um jogador | Todas as datas do jogo |
 
 O BORA não envia avisos sozinho. O botão **Chamar** abre o WhatsApp com a mensagem pronta, e **Copiar resumo** gera o texto de quem vai e do que falta para colar na conversa.
 
@@ -95,7 +103,15 @@ O sistema não movimenta dinheiro nem faz apostas. O Pix cai direto na conta de 
 1. Portal de Loterias da Caixa, a fonte principal.
 2. [Loterias API](https://github.com/guto-alves/loterias-api), comunitária e de código aberto, só quando a Caixa não responde.
 
+Se a Caixa demorar ou estiver fora do ar, as consultas vão direto à segunda fonte por 2 minutos. O log avisa quando uma consulta começa a falhar e quando volta. Em dezembro de 2026, a consulta do Super Sete na Caixa responde erro para qualquer concurso, e quem atende é a segunda fonte.
+
 As respostas ficam guardadas por 10 minutos, e a tela e o histórico dizem qual fonte foi usada. Se as duas falharem, o resultado pode ser digitado. Os trevos de cada loteria são desenhos próprios, em `src/ui/marca.tsx`, e não os logotipos oficiais da Caixa.
+
+## Quando algo dá errado
+
+A tela mostra o registro do erro, com um botão para copiar. Quem não é dono do servidor vê a hora, o pedido e um **código**. O dono vê também a mensagem e o ponto do programa, e acha em **Conta**, em **Erros do servidor**, o código que outra pessoa enviou. Os detalhes não aparecem para todos porque ajudariam quem quisesse atacar o servidor. A lista guarda os últimos 50 e se apaga ao reiniciar; o texto completo fica em `docker logs`.
+
+Endereços que não existem respondem 404, com uma página própria. Uma tela nova precisa entrar em `shared/paginas.ts`, e um teste avisa se faltar.
 
 ## Ver a demonstração
 
@@ -113,7 +129,7 @@ O terminal mostra o endereço, as duas contas de demonstração e os links.
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:0.0.2 .
+   docker build --tag bora:0.1.0 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
@@ -143,7 +159,7 @@ Enquanto a tela de permissão estiver em teste, só os e-mails incluídos como t
 
 Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domínio próprios. Dê a cada uma um `APELIDO` diferente, que é o nome usado no Nginx Proxy Manager. Nada é compartilhado entre elas.
 
-`MODULOS` escolhe o que cada instalação oferece, como `MODULOS=churrasco,almoco,rpg`. Vazio, liga todos. Os nomes são `boloes`, `churrasco`, `almoco`, `amigo`, `aniversario` e `rpg`. Desligar um módulo esconde os eventos dele, sem apagar nada.
+`MODULOS` escolhe o que cada instalação oferece, como `MODULOS=churrasco,almoco,games`. Vazio, liga todos. Os nomes são `boloes`, `churrasco`, `almoco`, `amigo`, `aniversario` e `games`. O nome antigo, `rpg`, continua valendo. Desligar um módulo esconde os eventos dele, sem apagar nada.
 
 `MODO=privado` é o único que funciona por enquanto. O `publico` depende da confirmação de e-mail e das regras do site, e o servidor recusa iniciar com ele.
 
@@ -156,7 +172,7 @@ Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domí
 
 ## Backup
 
-Comprovantes, fotos e a chave que cifra o amigo secreto ficam no banco, então um arquivo leva tudo. Guarde-o em lugar seguro:
+Comprovantes, fotos e as chaves que cifram o amigo secreto e as duas etapas ficam no banco, então um arquivo leva tudo. Guarde-o em lugar seguro:
 
 ```sh
 umask 077

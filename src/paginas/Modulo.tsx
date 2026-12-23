@@ -1,11 +1,12 @@
 import { Cake } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
+import { IDS_JOGOS, JOGOS, novoJogo, type Jogo } from '../../shared/jogos.ts';
 import { EVENTOS, INFO_MODULOS, type Modulo } from '../../shared/modulos.ts';
-import { useDados } from '../api.ts';
+import { ErroApi, useDados } from '../api.ts';
 import { diaDe, plural } from '../formato.ts';
 import { Abas, Carregando, Papel } from '../ui/base.tsx';
-import { ICONES_MODULOS } from '../ui/evento.tsx';
+import { ICONES_JOGOS, ICONES_MODULOS } from '../ui/evento.tsx';
 import { deEvento, quadroDe, TabelaCampanhas, TabelaMarcados } from '../ui/listas.tsx';
 import { IconeLinha, NomeLinha, Quadro, Tabela } from '../ui/tabela.tsx';
 import { useUsuario } from './Area.tsx';
@@ -29,6 +30,8 @@ type Aba = 'marcados' | 'campanhas' | 'aniversarios' | 'passados';
 /** Tudo de um módulo, somando as turmas da pessoa. Bolões tem página própria. */
 export function PaginaModulo() {
   const { modulo } = useParams();
+  // O nome do módulo Games até a versão 0.0.2, que ainda pode estar em favoritos.
+  if (modulo === 'rpg') return <Navigate to="/modulos/games?jogo=rpg" replace />;
   // Trocar de módulo pelo cabeçalho volta para a primeira aba.
   return <Conteudo key={modulo} modulo={modulo} />;
 }
@@ -37,42 +40,64 @@ function Conteudo({ modulo }: { modulo: string | undefined }) {
   const { usuario } = useUsuario();
   const { dados, erro, recarregar } = useDados<DadosInicio>('/api/inicio');
   const [aba, setAba] = useState<Aba>('marcados');
+  const [busca, setBusca] = useSearchParams();
   const info = INFO_MODULOS.find((m) => m.id === modulo && m.tipos.length > 0 && usuario.modulos.includes(m.id));
-  if (!info) return <Carregando erro={new Error('Este módulo não existe ou está desligado neste servidor.')} />;
+  if (!info) return <Carregando erro={new ErroApi('Este módulo não existe ou está desligado neste servidor.', 404)} />;
   if (!dados) return <Carregando erro={erro} tentar={recarregar} />;
   const varias = dados.turmas.length > 1;
-  const itens = dados.eventos.filter((e) => info.tipos.includes(e.modulo)).map(deEvento);
+  const games = info.id === 'games';
+  /** Jogo escolhido no topo do módulo. Fica no endereço, para voltar e atualizar sem perder. */
+  const pedido = busca.get('jogo') as Jogo;
+  const jogo = games && IDS_JOGOS.includes(pedido) ? pedido : null;
+  const itens = dados.eventos.filter((e) => info.tipos.includes(e.modulo) && (!jogo || e.jogo === jogo)).map(deEvento);
+  const grupos = dados.campanhas.filter((k) => !jogo || k.jogo === jogo);
   const marcados = itens.filter((m) => m.ativo);
   const passados = itens.filter((m) => !m.ativo).reverse();
-  const rpg = info.id === 'rpg';
   const niver = info.id === 'aniversario';
   const { proximo, urgentes } = quadroDe(itens);
   const abas: { id: Aba; nome: string; conta: number }[] = [
-    { id: 'marcados', nome: rpg ? 'Próximas sessões' : 'Marcados', conta: marcados.length },
-    ...(rpg ? [{ id: 'campanhas' as const, nome: 'Campanhas', conta: dados.campanhas.length }] : []),
+    { id: 'marcados', nome: games ? 'Próximas datas' : 'Marcados', conta: marcados.length },
+    ...(games ? [{ id: 'campanhas' as const, nome: 'Campanhas e grupos', conta: grupos.length }] : []),
     ...(niver ? [{ id: 'aniversarios' as const, nome: 'Próximos aniversários', conta: dados.aniversarios.length }] : []),
-    ...(rpg ? [] : [{ id: 'passados' as const, nome: 'Já passaram', conta: passados.length }]),
+    ...(games ? [] : [{ id: 'passados' as const, nome: 'Já passaram', conta: passados.length }]),
   ];
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-4 py-8">
-      <TopoModulo modulo={info.id}>{dados.turmas.length > 0 && info.tipos.map((t) => <BotaoNovo key={t} turmas={dados.turmas} texto={EVENTOS[t].novo} destino={`novo/${t}`} />)}</TopoModulo>
+      <TopoModulo modulo={info.id}>{dados.turmas.length > 0 && info.tipos.map((t) => <BotaoNovo key={t} turmas={dados.turmas} texto={jogo ? novoJogo(jogo) : EVENTOS[t].novo} destino={`novo/${t}${jogo ? `?jogo=${jogo}` : ''}`} />)}</TopoModulo>
+      {games && <EscolherJogo atual={jogo} trocar={(j) => setBusca(j ? { jogo: j } : {}, { replace: true })} />}
       {!dados.turmas.length ? <SemTurma /> : (
         <>
           <Quadro itens={[
             proximo, urgentes,
-            rpg ? { nome: 'Campanhas ativas', valor: dados.campanhas.filter((k) => k.status === 'ativa').length }
+            games ? { nome: 'Jogos ativos', valor: grupos.filter((k) => k.status === 'ativa').length }
               : niver ? { nome: 'Próximo aniversário', valor: dados.aniversarios[0]?.nome ?? 'Nenhum em 30 dias', detalhe: dados.aniversarios[0] && quando(dados.aniversarios[0]) }
                 : { nome: 'Já realizados', valor: passados.filter((m) => !m.cancelado).length },
           ]} />
           <Abas rotulo={`Seções de ${info.nome}`} atual={aba} trocar={setAba} abas={abas} />
-          {aba === 'marcados' && (marcados.length ? <TabelaMarcados rotulo={rpg ? 'Próximas sessões' : 'Eventos marcados'} itens={marcados} comTurma={varias} />
-            : <Papel><p>{rpg ? 'Nenhuma sessão marcada.' : 'Nada marcado por enquanto.'} {info.tipos.map((t) => EVENTOS[t].descricao).join(' ')}</p></Papel>)}
-          {aba === 'campanhas' && (dados.campanhas.length ? <TabelaCampanhas itens={dados.campanhas} comTurma={varias} /> : <Papel><p>Nenhuma campanha ainda. Crie uma para marcar as sessões de uma vez.</p></Papel>)}
+          {aba === 'marcados' && (marcados.length ? <TabelaMarcados rotulo={games ? 'Próximas datas' : 'Eventos marcados'} itens={marcados} comTurma={varias} />
+            : <Papel><p>{jogo ? `Nada de ${jogo === 'outro' ? 'outros jogos' : JOGOS[jogo].nome} marcado por enquanto.` : 'Nada marcado por enquanto.'} {info.tipos.map((t) => EVENTOS[t].descricao).join(' ')}</p></Papel>)}
+          {aba === 'campanhas' && (grupos.length ? <TabelaCampanhas itens={grupos} comTurma={varias} /> : <Papel><p>Nada criado ainda. Crie um jogo para marcar as datas de uma vez.</p></Papel>)}
           {aba === 'aniversarios' && (dados.aniversarios.length ? <Aniversarios lista={dados.aniversarios} comTurma={varias} /> : <Papel><p>Ninguém faz aniversário nos próximos 30 dias, ou falta informar a data em Pessoas, dentro da turma.</p></Papel>)}
           {aba === 'passados' && (passados.length ? <TabelaMarcados rotulo="Eventos que já passaram" itens={passados} comTurma={varias} /> : <Papel><p>Nenhum evento encerrado.</p></Papel>)}
         </>
       )}
     </main>
+  );
+}
+
+/** Escolhe o jogo dentro do módulo: filtra as listas e já define o que o botão de criar abre. */
+function EscolherJogo({ atual, trocar }: { atual: Jogo | null; trocar: (j: Jogo | null) => void }) {
+  const Todos = ICONES_MODULOS.games;
+  const opcoes = [{ id: null, nome: 'Todos', Icone: Todos }, ...IDS_JOGOS.map((id) => ({ id, nome: JOGOS[id].nome, Icone: ICONES_JOGOS[id] }))];
+  return (
+    <div role="group" aria-label="Escolha o jogo" className="grid grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))] gap-2">
+      {opcoes.map(({ id, nome, Icone }) => (
+        <button key={nome} type="button" aria-pressed={id === atual} onClick={() => trocar(id)} style={{ '--modulo': EVENTOS.jogo.cor } as CSSProperties}
+          className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center font-semibold transition-colors ${id === atual ? 'border-(--modulo) bg-(--modulo) text-white' : 'border-linha bg-papel text-(--modulo) hover:border-(--modulo)'}`}>
+          <Icone size={26} aria-hidden />{nome}
+        </button>
+      ))}
+    </div>
   );
 }
 

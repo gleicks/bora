@@ -1,8 +1,11 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/onest';
+@import '@fontsource/bakbak-one';
 
 @theme {
   --font-sans: 'Onest Variable', system-ui, sans-serif;
+  /* A mesma da página do projeto: aparece no cabeçalho e no 404. Só tem um peso. */
+  --font-marca: 'Bakbak One', 'Onest Variable', system-ui, sans-serif;
   --color-balcao: #f2f5f9;
   --color-papel: #ffffff;
   --color-tinta: #12233b;
@@ -58,7 +61,7 @@
   .campo:disabled { background: var(--color-balcao); color: var(--color-lapis); cursor: not-allowed; }
   .campo::placeholder { color: #64748b; }
   /* Módulo no cabeçalho: só o ícone, e o nome abre ao passar o mouse, no foco e no módulo atual. */
-  .modulo { display: flex; flex-shrink: 0; align-items: center; height: 2.75rem; padding: 0 0.6875rem; border-radius: 0.75rem; color: var(--modulo); font-weight: 600; white-space: nowrap; outline-offset: -3px; }
+  .modulo { display: flex; flex-shrink: 0; align-items: center; height: 2.75rem; padding: 0 0.6875rem; border-radius: 0.75rem; color: var(--modulo); white-space: nowrap; outline-offset: -3px; }
   .modulo-atual { background: var(--modulo); color: #fff; }
   .modulo-nome { display: grid; grid-template-columns: 0fr; }
   .modulo-nome > span { min-width: 0; overflow: hidden; }

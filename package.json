@@ -1,7 +1,7 @@
 {
   "name": "bora",
   "private": true,
-  "version": "0.0.2",
+  "version": "0.1.0",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -25,6 +25,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource/bakbak-one": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",

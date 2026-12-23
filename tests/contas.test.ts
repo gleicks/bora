@@ -84,7 +84,7 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
   const contribuinte = (await ok(dono, 'GET', `/api/eventos/${vaquinha}`)).convidados[0].token;
   let pg = (await ok('', 'POST', `/api/publico/convidado/${contribuinte}/contribuicao`, { valor: 100 })).devo[0];
   pg = (await ok('', 'POST', `/api/publico/convidado/${contribuinte}/pagamentos/${pg.id}/comprovante`, PNG, { tipo: 'image/png' })).devo[0];
-  const campanha = { nome: 'K', mestreId: contato, inicio: daqui(48), frequencia: 'semanal' };
+  const campanha = { nome: 'K', jogo: 'rpg', mestreId: contato, inicio: daqui(48), frequencia: 'semanal' };
   const k = (await ok(dono, 'POST', `/api/turmas/${turma}/campanhas`, { ...campanha, jogadorIds: [] })).id;
   const jogador = (await ok(dono, 'GET', `/api/campanhas/${k}`)).jogadores[0].id;
 
@@ -163,7 +163,8 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
   };
   // Não devolvem dados de uma turma escolhida pelo endereço: dependem da própria conta ou de um link secreto.
   const SEM_TURMA = [
-    'GET /api/saude', 'POST /api/login', 'POST /api/logout', 'GET /api/eu', 'PUT /api/eu', 'POST /api/sair-de-todos', 'POST /api/senha', 'POST /api/organizador',
+    'GET /api/saude', 'POST /api/login', 'POST /api/logout', 'GET /api/eu', 'PUT /api/eu', 'POST /api/sair-de-todos', 'POST /api/senha', 'POST /api/organizador', 'GET /api/erros',
+    'POST /api/login/codigo', 'POST /api/duas-etapas/iniciar', 'POST /api/duas-etapas/ativar', 'POST /api/duas-etapas/codigos', 'POST /api/duas-etapas/desligar', 'DELETE /api/contas/:id/duas-etapas',
     'GET /api/contas', 'POST /api/contas/:id/aprovar', 'DELETE /api/contas/:id', 'GET /api/google/ligar', 'DELETE /api/google', 'POST /api/contas/:id/link-senha', 'GET /api/inicio', 'POST /api/turmas', 'POST /api/convites/:token/aceitar',
     'GET /api/loterias', 'GET /api/loterias/:loteria/proximo', 'GET /api/loterias/:loteria/resultado', 'GET /api/loterias/:loteria/resultado/:concurso',
   ];

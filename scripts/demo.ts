@@ -22,7 +22,7 @@ const emHoras = (h: number) => new Date(Date.now() + h * 3600_000).toISOString()
 const IMAGEM = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 const { id: turma } = await api('POST', '/api/turmas', {
-  nome: 'Turma do Fim de Ano', descricao: 'Churrascos, bolões e a mesa de RPG.',
+  nome: 'Turma do Fim de Ano', descricao: 'Churrascos, bolões, RPG e futsal.',
   pixTipo: 'aleatoria', pixChave: '123e4567-e12b-12d1-a456-426655440000', pixTitular: 'Conta de Exemplo', pixCidade: 'Cambé',
 });
 await api('POST', `/api/turmas/${turma}/pessoas`, {
@@ -132,7 +132,7 @@ for (const [nome, valor] of [['Ana', 10000], ['Bruno', 15000], ['Carla', 10000]]
 }
 
 const { id: campanha } = await api('POST', `/api/turmas/${turma}/campanhas`, {
-  nome: 'A Mina Perdida', sistema: 'D&D', mestreId: id('Gabi'), local: 'Casa da Gabi', inicio: emDias(3, 19), frequencia: 'quinzenal', minimo: 3, jogadorIds: ['Marina', 'Bruno', 'Diego', 'Heitor'].map(id),
+  nome: 'A Mina Perdida', jogo: 'rpg', sistema: 'D&D', mestreId: id('Gabi'), local: 'Casa da Gabi', inicio: emDias(3, 19), frequencia: 'quinzenal', minimo: 3, jogadorIds: ['Marina', 'Bruno', 'Diego', 'Heitor'].map(id),
 });
 let k = await api('GET', `/api/campanhas/${campanha}`);
 const jogador = (nome: string) => k.jogadores.find((j: any) => j.nome.startsWith(nome));
@@ -142,6 +142,17 @@ k = await api('POST', `/api/campanhas/${campanha}/sessoes`, { em: emDias(1, 20) 
 const passada = k.sessoes[0].id;
 await db.q(`UPDATE eventos SET em = now() - interval '11 days' WHERE id = $1`, [passada]);
 await api('POST', `/api/publico/jogador/${jogador('Gabi').token}/sessoes/${passada}/resumo`, { resumo: 'O grupo encontrou a entrada da mina e fez um acordo com os goblins da ponte.' });
+
+const marcarJogo = async (corpo: object, quem: string[], vao: string[]) => {
+  const { id: grupo } = await api('POST', `/api/turmas/${turma}/campanhas`, { ...corpo, jogadorIds: quem.map(id) });
+  const g = await api('GET', `/api/campanhas/${grupo}`);
+  const de = (nome: string) => g.jogadores.find((j: any) => j.nome.startsWith(nome));
+  for (const nome of vao) await api('POST', `/api/publico/jogador/${de(nome).token}/sessoes/${g.sessoes[0].id}/presenca`, vai);
+  return de;
+};
+const futsal = await marcarJogo({ nome: 'Futsal do bairro', jogo: 'futsal', mestreId: id('Bruno'), local: 'Quadra da escola', inicio: emDias(2, 20), frequencia: 'semanal', minimo: 6 }, ['Marina', 'Ana', 'Diego', 'Fábio', 'Heitor', 'Gabi'], ['Bruno', 'Ana', 'Diego', 'Fábio']);
+for (const [nome, personagem] of [['Bruno', 'Goleiro'], ['Ana', 'Ala'], ['Diego', 'Fixo']] as const) await api('POST', `/api/publico/jogador/${futsal(nome).token}/personagem`, { personagem });
+await marcarJogo({ nome: 'Noite de Catan', jogo: 'tabuleiro', sistema: 'Catan', mestreId: id('Marina'), local: 'Casa da Marina', inicio: emDias(8, 19), frequencia: 'mensal', minimo: 3 }, ['Carla', 'Elisa', 'Heitor'], ['Marina', 'Carla']);
 
 // Um pedido de conta feito pela tela de entrada, para o dono responder em Conta.
 await api('POST', '/api/publico/conta', { nome: 'Igor Paiva', email: 'igor@bora.local', senha: 'demonstracao' }, undefined, '');
@@ -167,4 +178,5 @@ Demonstração no ar, com dados fictícios que somem ao encerrar (Ctrl+C).
   Aniversariante   ${base}/v/${festa.de('Elisa').token}
   Vaquinha         ${base}/v/${vaquinha.de('Diego').token}
   Jogador de RPG   ${base}/m/${jogador('Heitor').token}
+  Futsal           ${base}/m/${futsal('Heitor').token}
 `);

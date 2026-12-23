@@ -110,7 +110,7 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
   app.get('/api/inicio', async (req) => ({
     boloes: comBoloes ? await db.q(`${SQL_BOLOES} ORDER BY "sorteioEm"`, [req.usuario.id]) : [],
     eventos: await listarEventos(db.q, req.usuario.id, tipos),
-    campanhas: modulos.includes('rpg') ? await db.q(`SELECT k.id, k.nome, k.sistema, k.status, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, t.nome AS turma, j.token AS "meuToken",
+    campanhas: modulos.includes('games') ? await db.q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, t.nome AS turma, j.token AS "meuToken",
         (m.papel = 'admin' OR k.organizador_id = $1 OR k.mestre_id = m.id) AS gere,
         (SELECT count(*) FROM campanha_jogadores x WHERE x.campanha_id = k.id) AS jogadores
       FROM campanhas k JOIN turmas t ON t.id = k.turma_id JOIN pessoas m ON m.turma_id = t.id AND m.usuario_id = $1
@@ -155,7 +155,7 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
         pessoas,
         boloes: comBoloes ? await q(`${SQL_BOLOES} ORDER BY "sorteioEm" DESC`, [req.usuario.id]) : [],
         eventos: await listarEventos(q, req.usuario.id, tipos),
-        campanhas: modulos.includes('rpg') ? await q(`SELECT k.id, k.nome, k.sistema, k.status, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, j.token AS "meuToken", ($1::boolean OR k.organizador_id = $2 OR k.mestre_id = $3) AS gere,
+        campanhas: modulos.includes('games') ? await q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, j.token AS "meuToken", ($1::boolean OR k.organizador_id = $2 OR k.mestre_id = $3) AS gere,
             (SELECT count(*) FROM campanha_jogadores x WHERE x.campanha_id = k.id) AS jogadores
           FROM campanhas k LEFT JOIN campanha_jogadores j ON j.campanha_id = k.id AND j.pessoa_id = $3 ORDER BY k.status, lower(k.nome)`, [a.admin, req.usuario.id, a.pessoaId]) : [],
         convites: a.admin ? await q(`SELECT c.id, c.convidado_por AS "convidadoPor", c.expira_em AS "expiraEm", p.nome AS para

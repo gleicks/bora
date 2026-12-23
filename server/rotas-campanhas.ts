@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { IDS_JOGOS, maiuscula, termos, type Jogo } from '../shared/jogos.ts';
 import type { Modulo } from '../shared/modulos.ts';
 import type { Frequencia } from '../shared/sessoes.ts';
 import { acessar, exigirGestao, type Alvo } from './acesso.ts';
@@ -11,27 +12,29 @@ import { dataHora, enderecoWeb, inteiro, objeto, texto, uuid } from './rotas-eve
 import { idUuid } from './rotas-turmas.ts';
 
 const camposCampanha = {
-  nome: texto(80, 1), sistema: texto(60), mestreId: uuid, local: texto(200), mapa: enderecoWeb, recado: texto(1000),
+  nome: texto(80, 1), jogo: { enum: IDS_JOGOS }, sistema: texto(60), mestreId: uuid, local: texto(200), mapa: enderecoWeb, recado: texto(1000),
   inicio: dataHora, frequencia: { enum: ['semanal', 'quinzenal', 'mensal', 'avulsa'] }, minimo: inteiro(0, 50),
 };
-interface CorpoCampanha { nome: string; sistema?: string; mestreId: string; local?: string; mapa?: string; recado?: string; inicio: string; frequencia: Frequencia; minimo?: number }
+interface CorpoCampanha { nome: string; jogo: Jogo; sistema?: string; mestreId: string; local?: string; mapa?: string; recado?: string; inicio: string; frequencia: Frequencia; minimo?: number }
 type Id = { Params: { id: string } };
 
 export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db: Banco; modulos: Modulo[] }) {
   app.addHook('preParsing', exigirLogin(db));
-  const ligado = modulos.includes('rpg');
+  const ligado = modulos.includes('games');
 
   async function entrar(req: FastifyRequest, alvo: Alvo) {
     const a = await acessar(db, req.usuario.id, alvo);
-    if (!ligado) throw naoEncontrado('Campanha');
+    if (!ligado) throw naoEncontrado('Grupo de jogo');
     return exigirGestao(a);
   }
   async function alterar(req: FastifyRequest, alvo: Alvo, fn: (q: Consulta, k: Linha) => Promise<unknown>, estado = 'ativa') {
     const a = await entrar(req, alvo);
     return db.turma(a.turmaId, async (q) => {
       const [k] = await q('SELECT * FROM campanhas WHERE id = $1 FOR UPDATE', [a.campanhaId]);
-      if (!k) throw naoEncontrado('Campanha');
-      if (k.status !== estado) throw new Aviso(k.status === 'ativa' ? 'Esta campanha já está ativa.' : 'Esta campanha está encerrada. Reabra antes de mudar algo.', 409);
+      if (!k) throw naoEncontrado('Grupo de jogo');
+      const t = termos(k.jogo);
+      const este = `${maiuscula(t.este)} ${t.conjunto}`;
+      if (k.status !== estado) throw new Aviso(k.status === 'ativa' ? `${este} já está ativ${t.o}.` : `${este} está encerrad${t.o}. Reabra antes de mudar algo.`, 409);
       await fn(q, k);
       return carregarCampanha(q, k.id, a.pessoaId);
     });
@@ -51,15 +54,15 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
   const exigirPessoa = async (q: Consulta, id: string) => { if (!(await q('SELECT 1 FROM pessoas WHERE id = $1', [id])).length) throw naoEncontrado('Pessoa'); };
 
   app.post<Id & { Body: CorpoCampanha & { jogadorIds: string[] } }>('/api/turmas/:id/campanhas', {
-    schema: { params: idUuid, body: objeto({ ...camposCampanha, jogadorIds: { type: 'array', maxItems: 50, uniqueItems: true, items: uuid } }, ['nome', 'mestreId', 'inicio', 'frequencia', 'jogadorIds']) },
+    schema: { params: idUuid, body: objeto({ ...camposCampanha, jogadorIds: { type: 'array', maxItems: 50, uniqueItems: true, items: uuid } }, ['nome', 'jogo', 'mestreId', 'inicio', 'frequencia', 'jogadorIds']) },
   }, async (req) => {
     const c = req.body;
     const a = await acessar(db, req.usuario.id, { turma: req.params.id });
     if (!ligado) throw new Aviso('Este módulo está desligado neste servidor.', 403);
     return db.turma(a.turmaId, async (q) => {
       await exigirPessoa(q, c.mestreId);
-      const [k] = await q(`INSERT INTO campanhas (nome, sistema, mestre_id, organizador_id, local, mapa, recado, inicio, frequencia, minimo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-        [c.nome.trim(), c.sistema?.trim() ?? '', c.mestreId, req.usuario.id, c.local?.trim() ?? '', c.mapa ?? '', c.recado?.trim() ?? '', c.inicio, c.frequencia, c.minimo ?? 0]);
+      const [k] = await q(`INSERT INTO campanhas (nome, sistema, mestre_id, organizador_id, local, mapa, recado, inicio, frequencia, minimo, jogo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [c.nome.trim(), c.sistema?.trim() ?? '', c.mestreId, req.usuario.id, c.local?.trim() ?? '', c.mapa ?? '', c.recado?.trim() ?? '', c.inicio, c.frequencia, c.minimo ?? 0, c.jogo]);
       await incluir(q, k!.id, [...new Set([c.mestreId, ...c.jogadorIds])]);
       if (c.frequencia === 'avulsa') await criarSessao(q, k!.id, new Date(c.inicio), false, req.usuario.nome);
       else await completarSessoes(q, k!.id, req.usuario.nome);
@@ -72,14 +75,14 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
     return db.turma(a.turmaId, (q) => carregarCampanha(q, a.campanhaId!, a.pessoaId));
   });
 
-  app.put<Id & { Body: CorpoCampanha }>('/api/campanhas/:id', { schema: { params: idUuid, body: objeto(camposCampanha, ['nome', 'mestreId', 'inicio', 'frequencia']) } }, (req) => {
+  app.put<Id & { Body: CorpoCampanha }>('/api/campanhas/:id', { schema: { params: idUuid, body: objeto(camposCampanha, ['nome', 'jogo', 'mestreId', 'inicio', 'frequencia']) } }, (req) => {
     const c = req.body;
     return alterar(req, { campanha: req.params.id }, async (q, k) => {
       await exigirPessoa(q, c.mestreId);
       const local = c.local?.trim() ?? '';
       const mapa = c.mapa ?? '';
-      await q(`UPDATE campanhas SET nome = $2, sistema = $3, mestre_id = $4, local = $5, mapa = $6, recado = $7, inicio = $8, frequencia = $9, minimo = $10 WHERE id = $1`,
-        [k.id, c.nome.trim(), c.sistema?.trim() ?? '', c.mestreId, local, mapa, c.recado?.trim() ?? '', c.inicio, c.frequencia, c.minimo ?? 0]);
+      await q(`UPDATE campanhas SET nome = $2, sistema = $3, mestre_id = $4, local = $5, mapa = $6, recado = $7, inicio = $8, frequencia = $9, minimo = $10, jogo = $11 WHERE id = $1`,
+        [k.id, c.nome.trim(), c.sistema?.trim() ?? '', c.mestreId, local, mapa, c.recado?.trim() ?? '', c.inicio, c.frequencia, c.minimo ?? 0, c.jogo]);
       // Sessões com nome ou local próprios ficam como estão.
       await q(`UPDATE eventos SET titulo = $2 WHERE campanha_id = $1 AND status = 'marcado' AND em > now() AND titulo = $3`, [k.id, c.nome.trim(), k.nome]);
       await q(`UPDATE eventos SET local = $2, mapa = $3 WHERE campanha_id = $1 AND status = 'marcado' AND em > now() AND local = $4 AND mapa = $5`, [k.id, local, mapa, k.local, k.mapa]);
@@ -99,7 +102,7 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
       await q('UPDATE campanhas SET status = $2 WHERE id = $1', [k.id, status]);
       if (status === 'ativa') return completarSessoes(q, k.id, req.usuario.nome);
       await q(`DELETE FROM eventos WHERE ${INTOCADA}`, [k.id]);
-      for (const e of await q(`UPDATE eventos SET status = 'cancelado' WHERE campanha_id = $1 AND status = 'marcado' AND em > now() RETURNING id`, [k.id])) await anotar(q, e.id, req.usuario.nome, 'Cancelou a sessão, porque a campanha foi encerrada.');
+      for (const e of await q(`UPDATE eventos SET status = 'cancelado' WHERE campanha_id = $1 AND status = 'marcado' AND em > now() RETURNING id`, [k.id])) await anotar(q, e.id, req.usuario.nome, `Cancelou a ${termos(k.jogo).encontro}, porque ${termos(k.jogo).o} ${termos(k.jogo).conjunto} foi encerrad${termos(k.jogo).o}.`);
     }, status === 'ativa' ? 'encerrada' : 'ativa');
   });
 
@@ -107,14 +110,14 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
     (req) => alterar(req, { campanha: req.params.id }, async (q, k) => {
       const em = new Date(req.body.em);
       if (+em < Date.now()) throw new Aviso('Escolha uma data que ainda não passou.');
-      if ((await q(`SELECT 1 FROM eventos WHERE campanha_id = $1 AND em = $2 AND status = 'marcado'`, [k.id, em])).length) throw new Aviso('Já existe uma sessão neste horário.', 409);
+      if ((await q(`SELECT 1 FROM eventos WHERE campanha_id = $1 AND em = $2 AND status = 'marcado'`, [k.id, em])).length) throw new Aviso(`Já existe uma ${termos(k.jogo).encontro} neste horário.`, 409);
       await criarSessao(q, k.id, em, false, req.usuario.nome);
     }));
 
   app.post<Id & { Body: { pessoaIds: string[] } }>('/api/campanhas/:id/jogadores', {
     schema: { params: idUuid, body: objeto({ pessoaIds: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: uuid } }, ['pessoaIds']) },
   }, (req) => alterar(req, { campanha: req.params.id }, async (q, k) => {
-    if (!(await incluir(q, k.id, req.body.pessoaIds))) throw new Aviso('Estas pessoas já estão na campanha.', 409);
+    if (!(await incluir(q, k.id, req.body.pessoaIds))) throw new Aviso(`Estas pessoas já estão n${termos(k.jogo).o} ${termos(k.jogo).conjunto}.`, 409);
   }));
   app.put<Id & { Body: { personagem: string } }>('/api/jogadores/:id', { schema: { params: idUuid, body: objeto({ personagem: texto(60) }, ['personagem']) } },
     (req) => alterar(req, { jogador: req.params.id }, (q) => q('UPDATE campanha_jogadores SET personagem = $2 WHERE id = $1', [req.params.id, req.body.personagem.trim()])));
@@ -129,7 +132,7 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
   });
   app.delete<Id>('/api/jogadores/:id', { schema: { params: idUuid } }, (req) => alterar(req, { jogador: req.params.id }, async (q, k) => {
     const [j] = await q('SELECT pessoa_id FROM campanha_jogadores WHERE id = $1', [req.params.id]);
-    if (j!.pessoa_id === k.mestre_id) throw new Aviso('Esta pessoa é mestre da campanha. Escolha outro mestre antes de remover.', 409);
+    if (j!.pessoa_id === k.mestre_id) throw new Aviso(`Esta pessoa é ${termos(k.jogo).mestre} d${termos(k.jogo).o} ${termos(k.jogo).conjunto}. Escolha outro ${termos(k.jogo).mestre} antes de remover.`, 409);
     // As sessões que já aconteceram continuam com a presença dela.
     await q(`DELETE FROM convidados WHERE pessoa_id = $2 AND evento_id IN (SELECT id FROM eventos WHERE campanha_id = $1 AND status = 'marcado' AND em > now())`, [k.id, j!.pessoa_id]);
     await q('DELETE FROM campanha_jogadores WHERE id = $1', [req.params.id]);

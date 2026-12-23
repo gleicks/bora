@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { api, useDados } from '../api.ts';
-import { plural } from '../formato.ts';
+import { diaHora, plural } from '../formato.ts';
+import type { ErroRegistrado } from '../../server/registro.ts';
 import { Campo, LinkPronto, Papel, useAcao, useConfirmar } from '../ui/base.tsx';
 import { useAvisoGoogle, useUsuario } from './Area.tsx';
+import { DuasEtapas } from './DuasEtapas.tsx';
 
 export function Conta() {
   const { usuario, setDados } = useUsuario();
@@ -37,12 +39,14 @@ export function Conta() {
           <button className="botao botao-principal" disabled={ocupado}>Trocar senha</button>
         </form>
       </Papel>}
+      <DuasEtapas />
       <Papel>
         <h2 className="text-xl">Aparelhos conectados</h2>
         <p className="mt-1 mb-3 text-lapis">Perdeu o celular ou entrou em um computador que não é seu? Saia de todos de uma vez, inclusive deste.</p>
         <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Sair de todos os aparelhos?', texto: 'Você vai precisar entrar de novo em cada um.', acao: 'Sair de todos' })) void executar(async () => { await api('POST', '/api/sair-de-todos'); location.assign('/'); }); }}>Sair de todos os aparelhos</button>
       </Papel>
       {dono && <Contas key={usuario.pendentes} eu={usuario.id} />}
+      {dono && <Erros />}
     </main>
   );
 }
@@ -69,7 +73,7 @@ function Google() {
   );
 }
 
-interface ContaServidor { id: string; nome: string; email: string; turmas: number; aprovado: boolean; google: boolean }
+interface ContaServidor { id: string; nome: string; email: string; turmas: number; aprovado: boolean; google: boolean; duasEtapas: boolean }
 /** Só para o dono do servidor: quem se cadastrou pela tela de entrada e espera resposta. */
 function Pedidos({ mudou }: { mudou: (pendentes: number) => void }) {
   const { dados } = useDados<ContaServidor[]>('/api/contas');
@@ -101,23 +105,48 @@ function Pedidos({ mudou }: { mudou: (pendentes: number) => void }) {
 
 /** Só para o dono do servidor: ajuda quem esqueceu a senha, sem ver nem escolher a senha da pessoa. */
 function Contas({ eu }: { eu: string }) {
-  const { dados } = useDados<ContaServidor[]>('/api/contas');
+  const confirmar = useConfirmar();
+  const { dados, setDados } = useDados<ContaServidor[]>('/api/contas');
   const [link, setLink] = useState<{ token: string; nome: string } | null>(null);
   const { ocupado, executar } = useAcao();
   if (!dados) return <div className="esqueleto h-40" />;
   return (
     <Papel>
       <h2 className="text-xl">Contas deste servidor</h2>
-      <p className="mb-2 text-lapis">Se alguém esquecer a senha, crie um link para a pessoa escolher outra.</p>
+      <p className="mb-2 text-lapis">Se alguém esquecer a senha, crie um link para a pessoa escolher outra. Se perder o celular, desligue as duas etapas dela.</p>
       <ul className="divide-y divide-linha">
         {dados.filter((c) => c.aprovado).map((c) => (
-          <li key={c.id} className="flex items-center justify-between gap-3 py-3">
-            <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-semibold">{c.nome}{c.id === eu && ' (você)'}</p><p className="text-lapis">{c.email}, {plural(c.turmas, 'turma', 'turmas')}</p></div>
-            {c.id !== eu && <button type="button" className="botao botao-pequeno" disabled={ocupado} aria-label={`Criar link de senha para ${c.nome}`} onClick={() => void executar(async () => setLink({ nome: c.nome, token: (await api<{ token: string }>('POST', `/api/contas/${c.id}/link-senha`)).token }))}>Link de senha</button>}
+          <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-semibold">{c.nome}{c.id === eu && ' (você)'}</p><p className="text-lapis">{c.email}, {plural(c.turmas, 'turma', 'turmas')}{c.duasEtapas && ', com duas etapas'}</p></div>
+            {c.id !== eu && <div className="flex flex-wrap gap-2">
+              {c.duasEtapas && <button type="button" className="botao botao-pequeno botao-perigo" disabled={ocupado} aria-label={`Desligar as duas etapas de ${c.nome}`} onClick={async () => { if (await confirmar({ titulo: `Desligar as duas etapas de ${c.nome}?`, texto: 'Confirme antes, por ligação ou pessoalmente, que o pedido é mesmo desta pessoa. A entrada dela volta a pedir só a senha.', acao: 'Desligar' })) void executar(async () => { await api('DELETE', `/api/contas/${c.id}/duas-etapas`); setDados(dados.map((x) => (x.id === c.id ? { ...x, duasEtapas: false } : x))); }, `Duas etapas de ${c.nome} desligadas.`); }}>Desligar duas etapas</button>}
+              <button type="button" className="botao botao-pequeno" disabled={ocupado} aria-label={`Criar link de senha para ${c.nome}`} onClick={() => void executar(async () => setLink({ nome: c.nome, token: (await api<{ token: string }>('POST', `/api/contas/${c.id}/link-senha`)).token }))}>Link de senha</button>
+            </div>}
           </li>
         ))}
       </ul>
       {link && <LinkPronto titulo={`Nova senha para ${link.nome}`} texto="Vale uma vez, por 24 horas. Envie só para esta pessoa." link={`${location.origin}/senha/${link.token}`} mensagem="Escolha sua nova senha do BORA por aqui:" aoFechar={() => setLink(null)} />}
+    </Papel>
+  );
+}
+
+/** Só para o dono do servidor: o que falhou para qualquer pessoa, achado pelo código que apareceu na tela dela. */
+function Erros() {
+  const { dados } = useDados<ErroRegistrado[]>('/api/erros');
+  return (
+    <Papel>
+      <h2 className="text-xl">Erros do servidor</h2>
+      <p className="mt-1 mb-2 text-lapis">Os últimos 50, desde que o servidor ligou. Quem viu um erro tem o código dele.</p>
+      {!dados ? <div className="esqueleto h-12" /> : !dados.length ? <p>Nenhum erro registrado.</p> : (
+        <ul className="divide-y divide-linha">
+          {dados.map((e) => (
+            <li key={e.codigo}><details>
+              <summary className="py-3"><strong>{e.codigo}</strong>, {diaHora(e.em)}<span className="block text-lapis [overflow-wrap:anywhere]">{e.mensagem}</span></summary>
+              <pre tabIndex={0} className="mb-3 max-h-72 overflow-auto rounded-xl bg-tinta p-4 font-mono text-sm whitespace-pre-wrap text-white [overflow-wrap:anywhere]">{`${e.rota}\n${e.pilha}`}</pre>
+            </details></li>
+          ))}
+        </ul>
+      )}
     </Papel>
   );
 }

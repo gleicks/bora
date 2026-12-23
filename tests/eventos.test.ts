@@ -231,7 +231,7 @@ test('vaquinha: não existe para o aniversariante, mesmo administrando a turma',
 test('RPG: oito sessões sempre criadas, e mudar uma não afeta as outras', async () => {
   const t = await turmaCom('Ana Prado', 'Beto Reis');
   const inicio = daqui(24);
-  const { id } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'Mina', sistema: 'D&D', mestreId: t.p.Ana, inicio, frequencia: 'semanal', minimo: 2, jogadorIds: [t.p.Beto] });
+  const { id } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'Mina', jogo: 'rpg', sistema: 'D&D', mestreId: t.p.Ana, inicio, frequencia: 'semanal', minimo: 2, jogadorIds: [t.p.Beto] });
   let k = await ok(dono, 'GET', `/api/campanhas/${id}`);
   const marcadas = (x: any) => x.sessoes.filter((s: any) => s.status === 'marcado');
   assert.equal(marcadas(k).length, 8);
@@ -256,7 +256,7 @@ test('RPG: oito sessões sempre criadas, e mudar uma não afeta as outras', asyn
   assert.ok(!JSON.stringify(p).includes(ana), 'o link do mestre não aparece para o jogador');
 
   // Nova regra: as sessões intocadas mudam; as que têm resposta, resumo ou outra data ficam.
-  k = await ok(dono, 'PUT', `/api/campanhas/${id}`, { nome: 'Mina', mestreId: t.p.Ana, inicio: daqui(50), frequencia: 'mensal', minimo: 2 });
+  k = await ok(dono, 'PUT', `/api/campanhas/${id}`, { nome: 'Mina', jogo: 'rpg', mestreId: t.p.Ana, inicio: daqui(50), frequencia: 'mensal', minimo: 2 });
   const ids = marcadas(k).map((s: any) => s.id);
   assert.ok(ids.includes(s1.id) && ids.includes(s3.id));
   assert.equal(ids.length, 10);
@@ -267,11 +267,30 @@ test('RPG: oito sessões sempre criadas, e mudar uma não afeta as outras', asyn
   assert.equal(marcadas(k).length, 0);
 });
 
+test('Games: em outros jogos, quem organiza também joga, e as mensagens usam as palavras do jogo', async () => {
+  const t = await turmaCom('Ana Prado', 'Beto Reis');
+  const base = { nome: 'Futsal de quinta', mestreId: t.p.Ana, inicio: daqui(24), frequencia: 'semanal', minimo: 2 };
+  await recusa(400, /campos/, dono, 'POST', `/api/turmas/${t.id}/campanhas`, { ...base, jogo: 'curling', jogadorIds: [] });
+  const { id } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { ...base, jogo: 'futsal', jogadorIds: [t.p.Beto] });
+  let k = await ok(dono, 'GET', `/api/campanhas/${id}`);
+  assert.deepEqual([k.jogo, k.sessoes.length], ['futsal', 8]);
+  const ana = k.jogadores.find((j: any) => j.mestre);
+  const dela = await ok('', 'POST', `/api/publico/jogador/${ana.token}/sessoes/${k.sessoes[0].id}/presenca`, { resposta: 'vou' });
+  assert.deepEqual([dela.jogo, dela.sessoes[0].jogadoresVao], ['futsal', 1]);
+  assert.equal((await ok('', 'POST', `/api/publico/jogador/${ana.token}/personagem`, { personagem: 'Goleira' })).eu.personagem, 'Goleira');
+  const e = (await ok(dono, 'GET', '/api/inicio')).eventos.find((x: any) => x.campanhaId === id);
+  assert.deepEqual([e.modulo, e.jogo, e.jogadores], ['jogo', 'futsal', 1]);
+  assert.equal((await ok(dono, 'GET', `/api/eventos/${k.sessoes[0].id}`)).campanha.jogo, 'futsal');
+  await recusa(409, /organizador do grupo/, dono, 'DELETE', `/api/jogadores/${ana.id}`);
+  k = await ok(dono, 'PUT', `/api/campanhas/${id}`, { ...base, jogo: 'rpg' });
+  assert.equal(k.sessoes[0].jogadoresVao, 0, 'no RPG, o mestre fica fora da conta');
+});
+
 test('mestre com conta gere a campanha sem ser administrador', async () => {
   const t = await turmaCom('Ana Prado', 'Beto Reis');
   const ana = await comConta(t.id, t.p.Ana!, 'Ana');
   const beto = await comConta(t.id, t.p.Beto!, 'Beto');
-  const { id } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'Mina', mestreId: t.p.Ana, inicio: daqui(5), frequencia: 'avulsa', jogadorIds: [t.p.Beto] });
+  const { id } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'Mina', jogo: 'rpg', mestreId: t.p.Ana, inicio: daqui(5), frequencia: 'avulsa', jogadorIds: [t.p.Beto] });
   const k = await ok(ana, 'POST', `/api/campanhas/${id}/sessoes`, { em: daqui(80) });
   assert.equal(k.sessoes.length, 2);
   await recusa(403, /organiza/, beto, 'GET', `/api/campanhas/${id}`);
@@ -302,7 +321,7 @@ test('módulo desligado some das rotas, dos links e da agenda', async () => {
   const so = await criarApp({ db, modulos: ['almoco'], buscar: async () => null });
   for (const url of [`/api/eventos/${id}`, `/api/publico/evento/${e.token}`, pub(c.Ana.token), '/api/loterias']) assert.equal((await chamar(dono, 'GET', url, undefined, so)).status, 404, url);
   await recusa(403, /desligado/, dono, 'POST', `/api/turmas/${t.id}/eventos`, { modulo: 'churrasco', titulo: 'X', em: daqui(5) }, so);
-  await recusa(403, /desligado/, dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'X', mestreId: t.p.Ana, inicio: daqui(5), frequencia: 'avulsa', jogadorIds: [] }, so);
+  await recusa(403, /desligado/, dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'X', jogo: 'rpg', mestreId: t.p.Ana, inicio: daqui(5), frequencia: 'avulsa', jogadorIds: [] }, so);
   const inicio = await ok(dono, 'GET', '/api/inicio', undefined, so);
   assert.ok(inicio.eventos.every((x: any) => x.modulo === 'almoco'), 'a agenda só traz o módulo ligado');
   assert.ok(!inicio.eventos.some((x: any) => x.id === id));

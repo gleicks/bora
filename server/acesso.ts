@@ -37,7 +37,7 @@ const EVENTO = {
   oculto_de: `CASE WHEN e.modulo = 'vaquinha' THEN e.homenageado_id END`,
 };
 const doEvento = (tabela: string) => de(`${tabela} x JOIN eventos e ON e.id = x.evento_id LEFT JOIN campanhas k ON k.id = e.campanha_id`, EVENTO);
-const CAMPANHA = { campanha_id: 'k.id', modulo: `'rpg'::text`, organizador_id: 'k.organizador_id', mestre_id: 'k.mestre_id' };
+const CAMPANHA = { campanha_id: 'k.id', modulo: `'jogo'::text`, organizador_id: 'k.organizador_id', mestre_id: 'k.mestre_id' };
 
 const ONDE: Record<Tipo, [nome: string, sql: string]> = {
   turma: ['Turma', de('turmas x', {}, 'x.id')],

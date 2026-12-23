@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LOTERIAS, contarAcertos, gerarJogo, precoJogo, premioEstimado, ratear, validarJogo } from '../shared/loterias.ts';
 import { crc16, normalizarChave, pixCopiaECola } from '../shared/pix.ts';
-import { comMemoria, interpretar, interpretarAberta } from '../server/caixa.ts';
+import { comMemoria, criarBusca, interpretar, interpretarAberta } from '../server/caixa.ts';
 import { nomePublico } from '../server/boloes.ts';
 
 const { megasena, lotofacil, diadesorte, duplasena, supersete, lotomania, maismilionaria } = LOTERIAS;
@@ -128,4 +128,32 @@ test('memória de resultados junta pedidos e mantém o último valor quando a fo
   resposta = null;
   assert.deepEqual(await buscar(megasena), { concurso: 1 });
   assert.equal(chamadas, 2);
+});
+
+test('resultados: a Caixa fora do ar não atrasa cada consulta, e erro de uma loteria não derruba as outras', async (t) => {
+  const pedidos: string[] = [];
+  let caixa: 'demora' | 'erro' | 'ok' = 'demora';
+  const mega = { numero: 10, listaDezenas: ['1', '2', '3', '4', '5', '6'] };
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    pedidos.push(url.includes('caixa.gov.br') ? 'caixa' : 'aberta');
+    if (!url.includes('caixa.gov.br')) return Response.json({ concurso: 9, dezenas: ['01', '02', '03', '04', '05', '06'] });
+    if (caixa === 'demora') throw new DOMException('demorou', 'TimeoutError');
+    return caixa === 'erro' ? new Response('{}', { status: 500 }) : Response.json(mega);
+  });
+  let relogio = 0;
+  const buscar = criarBusca(() => relogio);
+  const l = LOTERIAS.megasena;
+  assert.equal((await buscar(l))?.fonte, 'aberta');
+  assert.equal((await buscar(l))?.fonte, 'aberta');
+  assert.deepEqual(pedidos.splice(0), ['caixa', 'aberta', 'aberta'], 'a segunda vai direto à reserva');
+  relogio = 3 * 60_000;
+  caixa = 'erro';
+  await buscar(l);
+  await buscar(l);
+  assert.deepEqual(pedidos.splice(0), ['caixa', 'aberta', 'caixa', 'aberta'], 'resposta de erro é rápida e não pausa a Caixa');
+  caixa = 'ok';
+  assert.deepEqual([(await buscar(l))?.fonte, (await buscar(l, 10))?.concurso], ['caixa', 10]);
+  assert.equal(await buscar(l, 11), null, 'as duas fontes responderam outro concurso');
+  assert.throws(() => interpretar(l, { ...mega, numero: undefined }), /concurso/);
 });

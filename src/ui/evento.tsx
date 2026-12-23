@@ -1,24 +1,28 @@
-import { Cake, CalendarPlus, Check, Dices, Flame, Gift, HelpCircle, MapPin, Minus, PiggyBank, Ticket, UtensilsCrossed, X, type LucideIcon } from 'lucide-react';
+import { Basketball, Cake, CalendarPlus, Check, Club, Dices, Flame, Gamepad2, Gift, Goal, HelpCircle, Joystick, MapPin, Minus, PiggyBank, Puzzle, Ticket, Trophy, UtensilsCrossed, Volleyball, X, type LucideIcon } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { CorpoPresenca } from '../../server/presenca.ts';
 import type { EventoGeral, EventoGestao, Resposta, ResumoEvento } from '../../server/eventos.ts';
 import { arquivoAgenda, linkGoogleAgenda, type Compromisso } from '../../shared/agenda.ts';
 import { FONTE_CHURRASCO } from '../../shared/churrasco.ts';
+import { JOGOS, maiuscula, mestreJoga, termos, type Jogo } from '../../shared/jogos.ts';
 import { EVENTOS, type Modulo, type TipoEvento } from '../../shared/modulos.ts';
 import { api } from '../api.ts';
 import { diaHora, diaLongo, falta, hora, plural, reais } from '../formato.ts';
 import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, type DadosPix } from './base.tsx';
 
-export const ICONES: Record<TipoEvento, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, festa: Cake, vaquinha: PiggyBank, rpg: Dices };
-export const ICONES_MODULOS: Record<Modulo, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, aniversario: Cake, boloes: Ticket, rpg: Dices };
+export const ICONES: Record<TipoEvento, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, festa: Cake, vaquinha: PiggyBank, jogo: Gamepad2 };
+export const ICONES_MODULOS: Record<Modulo, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, aniversario: Cake, boloes: Ticket, games: Gamepad2 };
+export const ICONES_JOGOS: Record<Jogo, LucideIcon> = { rpg: Dices, tabuleiro: Puzzle, cartas: Club, futebol: Goal, futsal: Trophy, volei: Volleyball, basquete: Basketball, videogame: Joystick, outro: Gamepad2 };
+/** Mestre ou organizador, e o personagem ou a posição de quem joga. */
+export const papelNoJogo = (j: Jogo, p: { mestre: boolean; personagem: string }) => [p.mestre && maiuscula(termos(j).mestre), p.personagem].filter(Boolean).join('. ');
 export const rotaModulo = (m: Modulo) => (m === 'boloes' ? '/boloes' : `/modulos/${m}`);
 export const COM_ITENS: TipoEvento[] = ['churrasco', 'almoco', 'festa'];
 const NOME_SITUACAO = { encerrado: 'Encerrado', cancelado: 'Cancelado' } as const;
 
 // Faixa
 
-export function Faixa({ tipo, chapeu, titulo, children, topo, acoes }: { tipo: TipoEvento; chapeu: string; titulo: string; children: ReactNode; topo: ReactNode; acoes?: ReactNode }) {
-  const Icone = ICONES[tipo];
+export function Faixa({ tipo, jogo, chapeu, titulo, children, topo, acoes }: { tipo: TipoEvento; jogo?: Jogo | undefined; chapeu: string; titulo: string; children: ReactNode; topo: ReactNode; acoes?: ReactNode }) {
+  const Icone = jogo ? ICONES_JOGOS[jogo] : ICONES[tipo];
   return (
     <header className="relative overflow-hidden text-white" style={{ background: EVENTOS[tipo].cor }}>
       <Icone size={380} strokeWidth={1.25} aria-hidden className="pointer-events-none absolute -top-10 -right-16 opacity-10 max-sm:hidden" />
@@ -46,9 +50,9 @@ type Qualquer = EventoGeral | EventoGestao;
 export function FaixaEvento({ e, topo, acoes }: { e: Qualquer; topo: ReactNode; acoes?: ReactNode }) {
   const info = EVENTOS[e.modulo];
   const de = e.homenageado && ` de ${e.homenageado.split(' ')[0]}`;
-  const chapeu = e.campanha ? `Sessão de ${e.campanha.nome}${e.campanha.sistema && `, ${e.campanha.sistema}`}` : `${info.nome}${de ?? ''}`;
+  const chapeu = e.campanha ? `${maiuscula(termos(e.campanha.jogo).encontro)} de ${e.campanha.nome}. ${e.campanha.sistema || JOGOS[e.campanha.jogo].nome}` : `${info.nome}${de ?? ''}`;
   return (
-    <Faixa tipo={e.modulo} chapeu={chapeu} titulo={e.titulo} topo={topo} acoes={acoes}>
+    <Faixa tipo={e.modulo} jogo={e.campanha?.jogo} chapeu={chapeu} titulo={e.titulo} topo={topo} acoes={acoes}>
       <p className="mt-3 text-lg"><span className="inline-block first-letter:uppercase">{diaLongo(e.em)}, às {hora(e.em)}</span><br /><strong className="font-semibold">{e.status === 'marcado' ? falta(e.em).replace(/^./, (l) => l.toUpperCase()) : NOME_SITUACAO[e.status]}</strong></p>
       {(e.local || e.mapa) && <p className="mt-2 text-lg"><Local local={e.local} mapa={e.mapa} /></p>}
     </Faixa>
@@ -134,12 +138,12 @@ const linha = (nome: ReactNode, valor: string, forte?: boolean) => (
 export function QuemVai({ e }: { e: Qualquer }) {
   const n = (r: Resposta | null) => e.convidados.filter((c) => c.resposta === r).length;
   const { adultos, criancas } = e.publico;
-  const jogadores = e.convidados.filter((c) => c.resposta === 'vou' && !c.mestre).length;
+  const jogadores = e.convidados.filter((c) => c.resposta === 'vou' && !(c.mestre && e.campanha && !mestreJoga(e.campanha.jogo))).length;
   return (
     <Papel>
       <h2 className="text-xl">{e.campanha ? plural(jogadores, 'jogador confirmado', 'jogadores confirmados') : plural(adultos + criancas, 'pessoa confirmada', 'pessoas confirmadas')}</h2>
       {criancas > 0 && <p className="text-lapis">{plural(adultos, 'adulto', 'adultos')} e {plural(criancas, 'criança', 'crianças')}</p>}
-      {e.campanha && e.campanha.minimo > 0 && <p className="text-lapis">{jogadores >= e.campanha.minimo ? 'O mínimo para a sessão acontecer foi atingido.' : `São necessários pelo menos ${e.campanha.minimo}.`}</p>}
+      {e.campanha && e.campanha.minimo > 0 && <p className="text-lapis">{jogadores >= e.campanha.minimo ? `O mínimo para a ${termos(e.campanha.jogo).encontro} acontecer foi atingido.` : `São necessários pelo menos ${e.campanha.minimo}.`}</p>}
       <dl className="mt-2">{linha('Talvez', String(n('talvez')))}{linha('Não vão', String(n('nao')))}{linha('Sem resposta', String(n(null)))}</dl>
       {e.responderAte && e.status === 'marcado' && <p className="mt-2 text-lapis">Respostas até {diaHora(e.responderAte)}.</p>}
     </Papel>
@@ -250,7 +254,7 @@ export function passoEvento(e: ResumoEvento): { texto: string; urgente: boolean;
   if (e.gere) {
     if (passou) return { texto: COM_ITENS.includes(e.modulo) && !e.contasFechadas ? 'Feche as contas ou encerre' : 'Encerre o evento', urgente: false };
     if (!e.convidados) return { texto: 'Inclua os convidados', urgente: true };
-    if (e.modulo === 'rpg' && e.minimo) return { texto: `${e.jogadores} de ${e.minimo} jogadores necessários`, urgente: false };
+    if (e.modulo === 'jogo' && e.minimo) return { texto: `${e.jogadores} de ${e.minimo} jogadores necessários`, urgente: false };
     if (e.semResposta) return { texto: `Falta resposta de ${plural(e.semResposta, 'pessoa', 'pessoas')}`, urgente: false };
     if (e.modulo === 'amigo' && !e.sorteado) return { texto: 'Pronto para sortear', urgente: true };
   }

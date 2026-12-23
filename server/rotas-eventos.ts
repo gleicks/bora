@@ -83,7 +83,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
   const VALENDO = ['marcado', 'encerrado'];
   const TODOS = [...VALENDO, 'cancelado'];
 
-  app.post<Id & { Body: CorpoEvento & { modulo: Exclude<TipoEvento, 'rpg'>; homenageadoId?: string; incluirTodos?: boolean } }>('/api/turmas/:id/eventos', {
+  app.post<Id & { Body: CorpoEvento & { modulo: Exclude<TipoEvento, 'jogo'>; homenageadoId?: string; incluirTodos?: boolean } }>('/api/turmas/:id/eventos', {
     schema: { params: idUuid, body: objeto({ modulo: { enum: ['churrasco', 'almoco', 'amigo', 'festa', 'vaquinha'] }, homenageadoId: uuid, incluirTodos: { type: 'boolean' }, ...camposEvento }, ['modulo', 'titulo', 'em']) },
   }, async (req) => {
     const c = req.body;
@@ -136,7 +136,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
     const a = await entrar(req, { evento: req.params.id });
     await db.turma(a.turmaId, async (q) => {
       const e = await travarEvento(q, a.eventoId!);
-      if (e.campanha_id) throw new Aviso('Cancele a sessão em vez de excluir, para os jogadores verem o aviso.', 409);
+      if (e.campanha_id) throw new Aviso('Cancele a data em vez de excluir, para os jogadores verem o aviso.', 409);
       const [uso] = await q(`SELECT 1 FROM despesas WHERE evento_id = $1 UNION ALL SELECT 1 FROM pagamentos WHERE evento_id = $1 LIMIT 1`, [e.id]);
       if (uso || e.sorteio_num) throw new Aviso('Este evento já tem gastos, pagamentos ou sorteio. Cancele em vez de excluir, para o registro continuar disponível.', 409);
       await q('DELETE FROM eventos WHERE id = $1', [e.id]);
@@ -152,7 +152,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
     if (status === 'cancelado' && motivo.length < 3) throw new Aviso('Escreva o motivo, para as pessoas entenderem.');
     return alterar(req, { evento: req.params.id }, status === 'marcado' ? ['encerrado', 'cancelado'] : MARCADO, async (q, e) => {
       // A campanha já pode ter criado outra sessão no lugar da cancelada.
-      if (e.campanha_id && e.status === 'cancelado') throw new Aviso('Uma sessão cancelada não volta. Marque uma sessão extra na campanha.', 409);
+      if (e.campanha_id && e.status === 'cancelado') throw new Aviso('Uma data cancelada não volta. Marque uma data extra na página do jogo.', 409);
       await q('UPDATE eventos SET status = $2 WHERE id = $1', [e.id, status]);
       await anotar(q, e.id, req.usuario.nome, status === 'cancelado' ? `Cancelou o evento. Motivo: ${motivo}` : status === 'encerrado' ? 'Encerrou o evento.' : 'Reabriu o evento.');
       if (e.campanha_id && status === 'cancelado') await completarSessoes(q, e.campanha_id, req.usuario.nome);
@@ -165,7 +165,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
     if (new Date(req.body.em) < new Date()) throw new Aviso('Escolha uma data que ainda não passou.');
     return db.turma(a.turmaId, async (q) => {
       const antigo = await travarEvento(q, a.eventoId!, TODOS);
-      if (antigo.campanha_id) throw new Aviso('Para repetir uma sessão, marque uma sessão extra na campanha.', 409);
+      if (antigo.campanha_id) throw new Aviso('Para repetir, marque uma data extra na página do jogo.', 409);
       const [e] = await q(`INSERT INTO eventos (modulo, token, titulo, em, local, mapa, recado, organizador_id, homenageado_id, dados, pix_tipo, pix_chave, pix_titular, pix_cidade)
         SELECT modulo, $2, $3, $4, local, mapa, recado, $5, homenageado_id, dados, pix_tipo, pix_chave, pix_titular, pix_cidade FROM eventos WHERE id = $1 RETURNING *`,
         [antigo.id, antigo.token && novoToken(), req.body.titulo.trim(), req.body.em, req.usuario.id]);
@@ -188,7 +188,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
     await anotar(q, e.id, req.usuario.nome, 'Trocou o link geral. O anterior deixou de valer.');
   }));
   app.post<Id>('/api/convidados/:id/novo-link', { schema: { params: idUuid } }, (req) => alterar(req, { convidado: req.params.id }, TODOS, async (q, e) => {
-    if (e.campanha_id) throw new Aviso('O link de RPG vale para a campanha toda. Troque na página da campanha.', 409);
+    if (e.campanha_id) throw new Aviso('Nos jogos, o link vale para todas as datas. Troque na página do jogo.', 409);
     await q('UPDATE convidados SET token = $2 WHERE id = $1', [req.params.id, novoToken()]);
     await anotar(q, e.id, req.usuario.nome, `Trocou o link pessoal de ${await nomeConvidado(q, req.params.id)}. O anterior deixou de valer.`);
   }));
@@ -198,7 +198,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
   app.post<Id & { Body: { pessoaIds: string[] } }>('/api/eventos/:id/convidados', {
     schema: { params: idUuid, body: objeto({ pessoaIds: { type: 'array', minItems: 1, maxItems: 300, uniqueItems: true, items: uuid } }, ['pessoaIds']) },
   }, (req) => alterar(req, { evento: req.params.id }, MARCADO, async (q, e) => {
-    if (e.campanha_id) throw new Aviso('Inclua a pessoa na campanha, para ela entrar em todas as sessões.', 409);
+    if (e.campanha_id) throw new Aviso('Inclua a pessoa na página do jogo, para ela entrar em todas as datas.', 409);
     if (e.contas_em) throw new Aviso('As contas já estão fechadas. Reabra antes de convidar mais gente.', 409);
     if (!(await convidarPessoas(q, e, req.body.pessoaIds, req.usuario.nome))) throw new Aviso('Estas pessoas já estão no evento.', 409);
   }));
@@ -217,7 +217,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
     (req) => alterar(req, { convidado: req.params.id }, VALENDO, (q, e) => trocarPix(q, e, req.params.id, req.body, req.usuario.nome)));
 
   app.delete<Id>('/api/convidados/:id', { schema: { params: idUuid } }, (req) => alterar(req, { convidado: req.params.id }, MARCADO, async (q, e) => {
-    if (e.campanha_id) throw new Aviso('Remova a pessoa na campanha ou marque que ela não vai a esta sessão.', 409);
+    if (e.campanha_id) throw new Aviso('Remova a pessoa na página do jogo ou marque que ela não vai nesta data.', 409);
     if (e.contas_em) throw new Aviso('As contas já estão fechadas. Reabra antes de remover alguém.', 409);
     await removerConvidado(q, chave, e, req.params.id, req.usuario.nome);
   }));
@@ -295,7 +295,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
 
   app.put<Id & { Body: { resumo: string } }>('/api/eventos/:id/resumo', { schema: { params: idUuid, body: objeto({ resumo: texto(5000) }, ['resumo']) } },
     (req) => alterar(req, { evento: req.params.id }, VALENDO, (q, e) => {
-      if (!e.campanha_id) throw new Aviso('Só sessões de RPG têm resumo.', 409);
+      if (!e.campanha_id) throw new Aviso('Só os jogos têm resumo.', 409);
       return q('UPDATE eventos SET resumo = $2 WHERE id = $1', [e.id, req.body.resumo.trim()]);
     }));
 }

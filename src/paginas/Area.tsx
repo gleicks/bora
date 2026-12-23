@@ -1,12 +1,13 @@
 import { UserRound, UsersRound } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import type { verConta } from '../../server/auth.ts';
 import { EVENTOS, INFO_MODULOS, type Modulo } from '../../shared/modulos.ts';
 import { api, useDados } from '../api.ts';
 import { Campo, Carregando, useAcao } from '../ui/base.tsx';
+import { FormCodigo } from '../ui/codigo.tsx';
 import { ICONES_MODULOS, rotaModulo } from '../ui/evento.tsx';
-import { Logo, Marca } from '../ui/marca.tsx';
+import { GitHub, Logo, Marca } from '../ui/marca.tsx';
 
 /** `pendentes` são os pedidos de conta, que só o dono do servidor recebe. */
 export type Usuario = ReturnType<typeof verConta> & { pendentes: number };
@@ -26,7 +27,8 @@ export function Area() {
     return (
       <>
         <Navegacao usuario={usuario} aberto={modulo} />
-        <Outlet context={{ usuario, setDados, setModulo }} />
+        {/* O cabeçalho continua na tela enquanto a página chega. */}
+        <Suspense fallback={<Carregando />}><Outlet context={{ usuario, setDados, setModulo }} /></Suspense>
       </>
     );
   }
@@ -38,11 +40,11 @@ export function Area() {
 function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | null }) {
   const { pathname } = useLocation();
   const { ocupado, executar } = useAcao();
-  const estilo = ({ isActive }: { isActive: boolean }) => `relative flex min-h-11 items-center gap-2 rounded-xl px-2.5 font-semibold max-sm:gap-1.5 max-sm:px-1.5 max-sm:text-[0.9375rem] ${isActive ? 'bg-caneta-clara text-caneta' : 'text-lapis hover:text-tinta'}`;
-  /** Resultados pertence a Bolões, e a campanha, ao RPG. */
-  const dentro = (id: Modulo) => id === aberto || (id === 'boloes' && pathname.startsWith('/resultados')) || (id === 'rpg' && pathname.startsWith('/campanhas'));
+  const estilo = ({ isActive }: { isActive: boolean }) => `relative flex min-h-11 items-center gap-2 rounded-xl px-2.5 max-sm:gap-1.5 max-sm:px-1.5 max-sm:text-[0.9375rem] ${isActive ? 'bg-caneta-clara text-caneta' : 'text-lapis hover:text-tinta'}`;
+  /** Resultados pertence a Bolões, e os grupos de jogo, a Games. */
+  const dentro = (id: Modulo) => id === aberto || (id === 'boloes' && pathname.startsWith('/resultados')) || (id === 'games' && pathname.startsWith('/campanhas'));
   return (
-    <header className="border-b border-linha bg-papel">
+    <header className="border-b border-linha bg-papel font-marca">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 px-4 py-2 max-md:gap-x-1">
         <Link to="/" aria-label="BORA, escolher módulo" className="flex min-h-11 items-center"><Marca /></Link>
         {/* Na tela inicial os módulos já são a página inteira. */}
@@ -66,7 +68,7 @@ function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | nul
           <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta
             {usuario.pendentes > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">Pedidos de conta: </span>{usuario.pendentes}</span>}
           </NavLink>
-          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 font-semibold text-lapis max-sm:px-1.5 max-sm:text-[0.9375rem] underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign('/'); })}>Sair</button>
+          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 text-lapis max-sm:px-1.5 max-sm:text-[0.9375rem] underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign('/'); })}>Sair</button>
         </nav>
       </div>
     </header>
@@ -115,7 +117,15 @@ export function BotaoGoogle({ convite }: { convite?: string | undefined }) {
 }
 
 function Entrar({ pronto }: { pronto: (u: Usuario) => void }) {
-  const [tela, setTela] = useState<'entrar' | 'criar' | 'enviado'>('entrar');
+  const [tela, setTela] = useState<'entrar' | 'criar' | 'enviado' | 'codigo'>(useAvisoGoogle() === 'codigo' ? 'codigo' : 'entrar');
+  if (tela === 'codigo') {
+    return (
+      <Entrada>
+        <h1 className="mb-6 text-3xl">Verificação em duas etapas</h1>
+        <FormCodigo pronto={pronto} voltar={() => setTela('entrar')} />
+      </Entrada>
+    );
+  }
   if (tela === 'enviado') {
     return (
       <Entrada>
@@ -130,7 +140,7 @@ function Entrar({ pronto }: { pronto: (u: Usuario) => void }) {
     <Entrada>
       <h1 className="mb-6 text-3xl">{criar ? 'Criar conta' : 'Entrar'}</h1>
       {!criar && <AvisoGoogle />}
-      {criar ? <FormCriar pronto={() => setTela('enviado')} /> : <FormEntrar pronto={pronto} />}
+      {criar ? <FormCriar pronto={() => setTela('enviado')} /> : <FormEntrar pronto={pronto} pedirCodigo={() => setTela('codigo')} />}
       <BotaoGoogle />
       <p className="mt-6 text-center">{criar ? 'Já tem conta?' : 'Ainda não tem conta?'} <button type="button" className="link min-h-11 px-1" onClick={() => setTela(criar ? 'entrar' : 'criar')}>{criar ? 'Entrar' : 'Criar conta'}</button></p>
     </Entrada>
@@ -163,6 +173,7 @@ export function CamposConta() {
   );
 }
 
+const PROJETO = 'https://github.com/gleicks/bora';
 /** Moldura das telas de quem ainda não entrou: login, convite e nova senha. */
 export function Entrada({ children }: { children: ReactNode }) {
   return (
@@ -173,18 +184,25 @@ export function Entrada({ children }: { children: ReactNode }) {
       </div>
       <div className="flex flex-col">
         <main className="mx-auto my-auto w-full max-w-md px-6 py-10">{children}</main>
-        <p className="pb-5 text-center text-sm text-lapis">Versão {__VERSAO__}</p>
+        <footer className="flex flex-col items-center gap-3 px-6 pb-5 text-sm text-lapis">
+          <a className="botao botao-pequeno" href={PROJETO} target="_blank" rel="noreferrer"><GitHub /> Ver projeto no GitHub</a>
+          <p>Versão {__VERSAO__}</p>
+        </footer>
       </div>
     </div>
   );
 }
 
-export function FormEntrar({ pronto }: { pronto: (u: Usuario) => void }) {
+export function FormEntrar({ pronto, pedirCodigo }: { pronto: (u: Usuario) => void; pedirCodigo: () => void }) {
   const { ocupado, executar } = useAcao();
   function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    void executar(async () => pronto(await api('POST', '/api/login', { email: f.get('email'), senha: f.get('senha') })));
+    void executar(async () => {
+      const r = await api<Usuario | { etapa: 'codigo' }>('POST', '/api/login', { email: f.get('email'), senha: f.get('senha') });
+      if ('etapa' in r) pedirCodigo();
+      else pronto(r);
+    });
   }
   return (
     <form onSubmit={enviar} className="space-y-4">
