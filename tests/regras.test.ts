@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LOTERIAS, contarAcertos, gerarJogo, precoJogo, premioEstimado, ratear, validarJogo } from '../shared/loterias.ts';
 import { crc16, normalizarChave, pixCopiaECola } from '../shared/pix.ts';
-import { interpretar } from '../server/caixa.ts';
+import { comMemoria, interpretar, interpretarAberta } from '../server/caixa.ts';
 import { nomePublico } from '../server/boloes.ts';
 
 const { megasena, lotofacil, diadesorte, duplasena, supersete, lotomania, maismilionaria } = LOTERIAS;
@@ -85,7 +85,7 @@ test('resposta da Caixa é interpretada, inclusive na Dupla Sena', () => {
   });
   assert.deepEqual(mega.dezenas, [4, 6, 13, 21, 26, 28]);
   assert.deepEqual(mega.rateio[0], { sorteio: 1, acertos: 6, valor: 2905812828 });
-  assert.deepEqual(mega.proximo, { concurso: 2621, data: '2023-08-16' });
+  assert.deepEqual(mega.proximo, { concurso: 2621, data: '2023-08-16', estimativa: null });
   const dupla = interpretar(duplasena, {
     numero: 1, listaDezenas: ['01', '02', '03', '04', '05', '06'], listaDezenasSegundoSorteio: ['07', '08', '09', '10', '11', '12'],
     listaRateioPremio: [{ descricaoFaixa: '6 acertos', faixa: 1, valorPremio: 10 }, { descricaoFaixa: '6 acertos', faixa: 5, valorPremio: 20 }],
@@ -97,4 +97,35 @@ test('resposta da Caixa é interpretada, inclusive na Dupla Sena', () => {
 test('nome público esconde o sobrenome', () => {
   assert.equal(nomePublico('Ana Paula Souza'), 'Ana S.');
   assert.equal(nomePublico('Zé'), 'Zé');
+});
+
+test('API aberta passa pelas mesmas regras e identifica a fonte', () => {
+  const s7 = interpretarAberta(LOTERIAS.supersete, {
+    concurso: 937, data: '21/12/2026', local: 'Espaço da Sorte em SAO PAULO, SP', dezenas: ['2', '1', '2', '3', '7', '5', '3'], trevos: [], acumulou: true,
+    premiacoes: [{ descricao: '7 acertos', faixa: 1, ganhadores: 0, valorPremio: 0 }, { descricao: '6 acertos', faixa: 2, ganhadores: 3, valorPremio: 10356.18 }],
+    proximoConcurso: 938, dataProximoConcurso: '23/12/2026', valorEstimadoProximoConcurso: 1850000,
+  });
+  assert.deepEqual(s7.dezenas, [2, 1, 2, 3, 7, 5, 3], 'a ordem das colunas é preservada');
+  assert.equal(s7.fonte, 'aberta');
+  assert.equal(s7.data, '2026-12-21');
+  assert.equal(s7.local, 'SAO PAULO, SP');
+  assert.deepEqual(s7.faixas[1], { nome: '6 acertos', sorteio: 1, ganhadores: 3, valor: 1035618 });
+  assert.deepEqual(s7.proximo, { concurso: 938, data: '2026-12-23', estimativa: 185000000 });
+  const dupla = interpretarAberta(duplasena, { concurso: 1, dezenas: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'] });
+  assert.deepEqual(dupla.dezenas2, [7, 8, 9, 10, 11, 12]);
+  assert.throws(() => interpretarAberta(megasena, { concurso: 1, dezenas: ['01'] }));
+});
+
+test('memória de resultados junta pedidos e mantém o último valor quando a fonte cai', async () => {
+  let relogio = 0;
+  let chamadas = 0;
+  let resposta: any = { concurso: 1 };
+  const buscar = comMemoria(async () => { chamadas++; return resposta; }, () => relogio);
+  await Promise.all([buscar(megasena), buscar(megasena)]);
+  await buscar(megasena);
+  assert.equal(chamadas, 1);
+  relogio += 11 * 60_000;
+  resposta = null;
+  assert.deepEqual(await buscar(megasena), { concurso: 1 });
+  assert.equal(chamadas, 2);
 });

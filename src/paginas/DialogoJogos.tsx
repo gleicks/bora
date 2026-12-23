@@ -4,7 +4,7 @@ import { LOTERIAS, MESES, gerarJogo, precoJogo, trevosDe, validarJogo } from '..
 import { api } from '../api.ts';
 import { plural, reais } from '../formato.ts';
 import { Abas, Campo, Dialogo, useAcao } from '../ui/base.tsx';
-import { VolanteMarcar } from '../ui/volante.tsx';
+import { VolanteMarcar, coresLoteria } from '../ui/volante.tsx';
 
 type Modo = 'volante' | 'lista' | 'aleatorio';
 
@@ -76,8 +76,8 @@ export function DialogoJogos({ b, aoFechar, setDados }: { b: BolaoCompleto; aoFe
         {modo !== 'aleatorio' && l.extra === 'mes' && <Campo rotulo="Mês da sorte"><select className="campo" value={extra} onChange={(e) => setExtra(e.target.value)}><option value="">Escolha o mês</option>{MESES.map((m) => <option key={m}>{m}</option>)}</select></Campo>}
         {modo !== 'aleatorio' && l.extra === 'time' && <Campo rotulo="Time do coração"><input className="campo" value={extra} onChange={(e) => setExtra(e.target.value)} maxLength={40} /></Campo>}
         {modo !== 'aleatorio' && l.extra === 'trevos' && (
-          <fieldset><legend className="mb-1 font-semibold">Trevos</legend><div className="grid max-w-xs grid-cols-6 gap-1">
-            {[1, 2, 3, 4, 5, 6].map((t) => <button key={t} type="button" aria-pressed={trevos.includes(t)} className={`casa min-h-10 ${trevos.includes(t) ? 'border-caneta bg-caneta text-white' : 'border-[#8596a3]'}`} onClick={() => setExtra((trevos.includes(t) ? trevos.filter((x) => x !== t) : [...trevos, t]).sort().join(' '))}>{t}</button>)}
+          <fieldset><legend className="mb-1 font-semibold">Trevos</legend><div className="grid max-w-xs grid-cols-6 gap-1" style={coresLoteria(l)}>
+            {[1, 2, 3, 4, 5, 6].map((t) => <button key={t} type="button" aria-pressed={trevos.includes(t)} className={`casa aspect-auto min-h-11 ${trevos.includes(t) ? 'border-(--lot) bg-(--lot) text-(--lot-texto)' : 'border-contorno hover:bg-balcao'}`} onClick={() => setExtra((trevos.includes(t) ? trevos.filter((x) => x !== t) : [...trevos, t]).sort().join(' '))}>{t}</button>)}
           </div></fieldset>
         )}
 

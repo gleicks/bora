@@ -36,15 +36,15 @@ export interface Loteria {
 }
 
 export const LOTERIAS: Record<LoteriaId, Loteria> = {
-  megasena: { id: 'megasena', nome: 'Mega-Sena', cor: '#0a7a4b', corTexto: '#ffffff', de: 1, ate: 60, min: 6, max: 20, base: 6, preco: 600, sorteadas: 6, sorteios: 1, faixas: [6, 5, 4] },
-  lotofacil: { id: 'lotofacil', nome: 'Lotofácil', cor: '#8a0f86', corTexto: '#ffffff', de: 1, ate: 25, min: 15, max: 20, base: 15, preco: 350, sorteadas: 15, sorteios: 1, faixas: [15, 14, 13, 12, 11] },
-  quina: { id: 'quina', nome: 'Quina', cor: '#2b1a86', corTexto: '#ffffff', de: 1, ate: 80, min: 5, max: 15, base: 5, preco: 300, sorteadas: 5, sorteios: 1, faixas: [5, 4, 3, 2] },
-  lotomania: { id: 'lotomania', nome: 'Lotomania', cor: '#b84e00', corTexto: '#ffffff', de: 0, ate: 99, min: 50, max: 50, base: 50, preco: 300, sorteadas: 20, sorteios: 1, faixas: [20, 19, 18, 17, 16, 15, 0] },
-  duplasena: { id: 'duplasena', nome: 'Dupla Sena', cor: '#a31428', corTexto: '#ffffff', de: 1, ate: 50, min: 6, max: 15, base: 6, preco: 300, sorteadas: 6, sorteios: 2, faixas: [6, 5, 4, 3] },
-  timemania: { id: 'timemania', nome: 'Timemania', cor: '#ffe11f', corTexto: '#17301c', de: 1, ate: 80, min: 10, max: 10, base: 10, preco: 350, sorteadas: 7, sorteios: 1, faixas: [7, 6, 5, 4, 3], extra: 'time' },
-  diadesorte: { id: 'diadesorte', nome: 'Dia de Sorte', cor: '#8a5a12', corTexto: '#ffffff', de: 1, ate: 31, min: 7, max: 15, base: 7, preco: 250, sorteadas: 7, sorteios: 1, faixas: [7, 6, 5, 4], extra: 'mes' },
+  megasena: { id: 'megasena', nome: 'Mega-Sena', cor: '#0f7f4c', corTexto: '#ffffff', de: 1, ate: 60, min: 6, max: 20, base: 6, preco: 600, sorteadas: 6, sorteios: 1, faixas: [6, 5, 4] },
+  lotofacil: { id: 'lotofacil', nome: 'Lotofácil', cor: '#930089', corTexto: '#ffffff', de: 1, ate: 25, min: 15, max: 20, base: 15, preco: 350, sorteadas: 15, sorteios: 1, faixas: [15, 14, 13, 12, 11] },
+  quina: { id: 'quina', nome: 'Quina', cor: '#260085', corTexto: '#ffffff', de: 1, ate: 80, min: 5, max: 15, base: 5, preco: 300, sorteadas: 5, sorteios: 1, faixas: [5, 4, 3, 2] },
+  lotomania: { id: 'lotomania', nome: 'Lotomania', cor: '#f78100', corTexto: '#2a1400', de: 0, ate: 99, min: 50, max: 50, base: 50, preco: 300, sorteadas: 20, sorteios: 1, faixas: [20, 19, 18, 17, 16, 15, 0] },
+  duplasena: { id: 'duplasena', nome: 'Dupla Sena', cor: '#a61324', corTexto: '#ffffff', de: 1, ate: 50, min: 6, max: 15, base: 6, preco: 300, sorteadas: 6, sorteios: 2, faixas: [6, 5, 4, 3] },
+  timemania: { id: 'timemania', nome: 'Timemania', cor: '#3fd873', corTexto: '#04331a', de: 1, ate: 80, min: 10, max: 10, base: 10, preco: 350, sorteadas: 7, sorteios: 1, faixas: [7, 6, 5, 4, 3], extra: 'time' },
+  diadesorte: { id: 'diadesorte', nome: 'Dia de Sorte', cor: '#d9952f', corTexto: '#2b1800', de: 1, ate: 31, min: 7, max: 15, base: 7, preco: 250, sorteadas: 7, sorteios: 1, faixas: [7, 6, 5, 4], extra: 'mes' },
   supersete: { id: 'supersete', nome: 'Super Sete', cor: '#a8cf45', corTexto: '#1d2b08', de: 0, ate: 9, min: 7, max: 7, base: 7, preco: 300, sorteadas: 7, sorteios: 1, faixas: [7, 6, 5, 4, 3], colunas: true },
-  maismilionaria: { id: 'maismilionaria', nome: '+Milionária', cor: '#1f2a6b', corTexto: '#ffffff', de: 1, ate: 50, min: 6, max: 12, base: 6, preco: 600, sorteadas: 6, sorteios: 1, faixas: [6, 5, 4, 3, 2], extra: 'trevos' },
+  maismilionaria: { id: 'maismilionaria', nome: '+Milionária', cor: '#2e3078', corTexto: '#ffffff', de: 1, ate: 50, min: 6, max: 12, base: 6, preco: 600, sorteadas: 6, sorteios: 1, faixas: [6, 5, 4, 3, 2], extra: 'trevos' },
 };
 
 export const LISTA_LOTERIAS = Object.values(LOTERIAS);

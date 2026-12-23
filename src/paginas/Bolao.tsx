@@ -5,11 +5,12 @@ import type { BolaoCompleto } from '../../server/boloes.ts';
 import { LOTERIAS } from '../../shared/loterias.ts';
 import { api, useDados } from '../api.ts';
 import { centavos, diaHora, linkWhatsApp, plural, reais, valorCampo } from '../formato.ts';
-import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, useAcao, useAviso, useCopiar } from '../ui/base.tsx';
-import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, encerrado } from '../ui/bolao.tsx';
+import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
+import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { DialogoJogos } from './DialogoJogos.tsx';
 import type { DadosGrupo } from './Grupo.tsx';
+import { NOME_FONTE } from './Resultados.tsx';
 
 type Participacao = BolaoCompleto['participacoes'][number];
 type Aba = 'pessoas' | 'jogos' | 'resultado' | 'historico';
@@ -47,7 +48,7 @@ export function Bolao() {
           {b.status === 'aberto' && <Link to={`/boloes/${b.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
         </>}
         acoes={<>
-          <button type="button" className="botao" onClick={() => void copiar(`${b.titulo}: acompanhe quem pagou, os jogos e o resultado.\n${linkGrupo(b)}`, 'Link copiado. Cole no grupo da turma.')}><Link2 size={18} aria-hidden /> Copiar link do grupo</button>
+          <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${b.titulo}: acompanhe quem pagou, os jogos e o resultado.\n${linkGrupo(b)}`, 'Link copiado. Cole no grupo da turma.')}><Link2 size={18} aria-hidden /> Copiar link do grupo</button>
           {b.status === 'aberto' && <button type="button" className="botao botao-faixa" onClick={() => setJanela('fechar')}><Lock size={18} aria-hidden /> Fechar bolão</button>}
           {b.status === 'fechado' && !passou && <button type="button" className="botao botao-faixa" onClick={() => setJanela('reabrir')}>Reabrir bolão</button>}
         </>} />
@@ -59,7 +60,7 @@ export function Bolao() {
             { id: 'resultado', nome: 'Resultado' },
             { id: 'historico', nome: 'Histórico' },
           ]} />
-          {atual === 'pessoas' && <Participantes b={b} abrir={setAberta} incluir={() => setJanela('participantes')} setDados={setDados} />}
+          {atual === 'pessoas' && <Participantes b={b} passou={passou} abrir={setAberta} incluir={() => setJanela('participantes')} setDados={setDados} />}
           {atual === 'jogos' && <Jogos b={b} incluir={() => setJanela('jogos')} setDados={setDados} />}
           {atual === 'resultado' && <Resultado b={b} passou={passou} setDados={setDados} />}
           {atual === 'historico' && <Papel><h2 className="text-xl">Histórico</h2><p className="mb-4 text-lapis">Todos com o link do bolão veem estes registros.</p><Historico b={b} /></Papel>}
@@ -82,7 +83,7 @@ export function Bolao() {
 type Props = { b: BolaoCompleto; setDados: (b: BolaoCompleto) => void };
 type PropsJanela = Props & { aoFechar: () => void };
 
-function Participantes({ b, abrir, incluir, setDados }: Props & { abrir: (id: string) => void; incluir: () => void }) {
+function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou: boolean; abrir: (id: string) => void; incluir: () => void }) {
   const { ocupado, executar } = useAcao();
   const comPremio = b.status === 'apurado' && Boolean(b.premio);
   // Quem precisa de atenção vem primeiro.
@@ -92,10 +93,11 @@ function Participantes({ b, abrir, incluir, setDados }: Props & { abrir: (id: st
     <Papel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl">Participantes</h2>
-        {b.status === 'aberto' && <button type="button" className="botao botao-pequeno" onClick={incluir}><Plus size={18} aria-hidden /> Incluir</button>}
+        {b.status === 'aberto' && !passou && <button type="button" className="botao botao-pequeno" onClick={incluir}><Plus size={18} aria-hidden /> Incluir</button>}
       </div>
+      {b.status === 'aberto' && passou && <p className="nota nota-alerta mb-3">O horário do sorteio passou com o bolão aberto. Confirme quem já tinha pagado e feche o bolão. O histórico marca o que for feito agora.</p>}
       {!lista.length && <p className="text-lapis">Ninguém no bolão ainda. Inclua as pessoas do grupo para gerar o Pix de cada uma.</p>}
-      {b.status === 'aberto' && !b.pix && lista.length > 0 && <p className="mb-3 rounded-lg bg-[#fdf1dc] p-3">O grupo está sem chave Pix, e os amigos não verão como pagar. <Link className="link" to={`/grupos/${b.grupoId}`}>Cadastrar em Dados e Pix</Link></p>}
+      {b.status === 'aberto' && !b.pix && lista.length > 0 && <p className="nota nota-alerta mb-3">O grupo está sem chave Pix, e os amigos não verão como pagar. <Link className="link" to={`/grupos/${b.grupoId}`}>Cadastrar em Dados e Pix</Link></p>}
       <ul className="divide-y divide-linha">
         {lista.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
@@ -145,7 +147,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
         {p.comprovantes.map((c, i) => (
           <figure key={c.id}>
             <figcaption className="mb-1 text-lapis">Comprovante de {diaHora(c.em)}{i > 0 && ' (anterior)'}</figcaption>
-            <a href={`/api/arquivos/${c.id}`} target="_blank" rel="noreferrer" className="block rounded-lg border border-linha bg-balcao p-2">
+            <a href={`/api/arquivos/${c.id}`} target="_blank" rel="noreferrer" className="block rounded-xl border border-linha bg-balcao p-2">
               {c.mime === 'application/pdf' ? <span className="link block p-4 text-center">Abrir PDF</span> : <img src={`/api/arquivos/${c.id}`} alt={`Comprovante de ${p.nome}`} className="mx-auto max-h-80 object-contain" />}
             </a>
           </figure>
@@ -160,7 +162,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
         )}
         {recusando && (
           <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (await pagamento('recusar', 'Pedido registrado. Avise a pessoa pelo WhatsApp.', String(new FormData(e.currentTarget).get('motivo')))) setRecusando(false); }}>
-            <Campo rotulo="O que precisa ser corrigido?" dica="A pessoa lê este texto no link dela."><input className="campo" name="motivo" maxLength={200} required autoFocus /></Campo>
+            <Campo rotulo="O que precisa ser corrigido?" dica="A pessoa lê este texto no link dela."><input className="campo" name="motivo" maxLength={200} required data-foco /></Campo>
             <div className="flex gap-2"><button type="button" className="botao" onClick={() => setRecusando(false)}>Voltar</button><button className="botao botao-principal flex-1" disabled={ocupado}>Pedir outro comprovante</button></div>
           </form>
         )}
@@ -172,7 +174,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
           {aberto && p.pagamento === 'pago' && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => void pagamento('desfazer', 'Confirmação desfeita.')}>Desfazer confirmação</button>}
         </div>
 
-        {aberto && p.pagamento === 'pendente' && (
+        {aberto && p.pagamento === 'pendente' && +new Date(b.sorteioEm) > Date.now() && (
           <form className="flex flex-wrap items-end gap-2 border-t border-linha pt-5" onSubmit={(e) => { e.preventDefault(); const cotas = Number(new FormData(e.currentTarget).get('cotas')); void executar(async () => setDados(await api('PUT', `/api/participacoes/${p.id}`, { cotas })), 'Cotas atualizadas.'); }}>
             <div className="w-28"><Campo rotulo="Cotas"><input className="campo" name="cotas" type="number" min={1} max={1000} defaultValue={p.cotas} required /></Campo></div>
             <button className="botao" disabled={ocupado}>Salvar cotas</button>
@@ -201,7 +203,7 @@ function IncluirParticipantes({ b, aoFechar, setDados }: PropsJanela) {
         <p>Todas as pessoas ativas do grupo já estão no bolão. <Link className="link" to={`/grupos/${b.grupoId}`}>Cadastrar mais pessoas</Link></p>
       ) : (
         <form onSubmit={enviar} className="space-y-4">
-          <ul className="max-h-72 overflow-y-auto rounded-lg border border-linha px-3">
+          <ul className="max-h-72 overflow-y-auto rounded-xl border border-linha px-3">
             {livres.map((p) => (
               <li key={p.id}><label className="flex min-h-12 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={marcados.includes(p.id)} onChange={(e) => setMarcados(e.target.checked ? [...marcados, p.id] : marcados.filter((m) => m !== p.id))} /> {p.nome}</label></li>
             ))}
@@ -220,7 +222,8 @@ function Jogos({ b, incluir, setDados }: Props & { incluir: () => void }) {
   const { ocupado, executar } = useAcao();
   const passou = +new Date(b.sorteioEm) <= Date.now();
   const podeRemover = b.status === 'aberto' && !passou;
-  const remover = (url: string, pergunta: string, sucesso: string) => { if (confirm(pergunta)) void executar(async () => setDados(await api('DELETE', url)), sucesso); };
+  const confirmar = useConfirmar();
+  const remover = async (url: string, oque: string, sucesso: string) => { if (await confirmar({ titulo: `Remover ${oque}?`, texto: 'A remoção fica no histórico, à vista de todos.', acao: 'Remover' })) void executar(async () => setDados(await api('DELETE', url)), sucesso); };
   return (
     <>
       <Papel>
@@ -228,14 +231,15 @@ function Jogos({ b, incluir, setDados }: Props & { incluir: () => void }) {
           <h2 className="text-xl">Jogos</h2>
           {b.status === 'aberto' && <button type="button" className="botao botao-principal botao-pequeno" onClick={incluir}><Plus size={18} aria-hidden /> Registrar jogos</button>}
         </div>
+        {b.jogos.length > 0 && <div className="mb-6 border-b border-linha pb-5"><Mapa b={b} /></div>}
         {b.jogos.length ? <ListaJogos b={b} acao={podeRemover ? (id) => (
-          <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-lapis hover:bg-balcao hover:text-falta" aria-label="Remover jogo" disabled={ocupado} onClick={() => remover(`/api/jogos/${id}`, 'Remover este jogo? A remoção fica no histórico.', 'Jogo removido.')}><Trash2 size={18} /></button>
+          <button type="button" className="botao-icone hover:text-falta!" aria-label="Remover jogo" disabled={ocupado} onClick={() => void remover(`/api/jogos/${id}`, 'este jogo', 'Jogo removido.')}><Trash2 size={18} /></button>
         ) : undefined} /> : <p className="text-lapis">Registre os jogos como estão no bilhete. O custo é calculado pela tabela da Caixa.</p>}
       </Papel>
       <Papel>
         <h2 className="text-xl">Bilhete oficial</h2>
         <p className="mb-4 text-lapis">A foto do bilhete é a prova de que os jogos foram feitos. Todos com o link do bolão podem vê-la.</p>
-        {b.bilhetes.length > 0 && <div className="mb-4"><Bilhetes b={b} url={(id) => `/api/arquivos/${id}`} acao={podeRemover ? (id) => <button type="button" className="botao botao-perigo botao-pequeno mt-2 w-full" disabled={ocupado} onClick={() => remover(`/api/arquivos/${id}`, 'Remover esta foto? A remoção fica no histórico.', 'Foto removida.')}>Remover foto</button> : undefined} /></div>}
+        {b.bilhetes.length > 0 && <div className="mb-4"><Bilhetes b={b} url={(id) => `/api/arquivos/${id}`} acao={podeRemover ? (id) => <button type="button" className="botao botao-perigo botao-pequeno mt-2 w-full" disabled={ocupado} onClick={() => void remover(`/api/arquivos/${id}`, 'esta foto', 'Foto removida.')}>Remover foto</button> : undefined} /></div>}
         {b.status !== 'cancelado' && <BotaoEnviar url={`/api/boloes/${b.id}/bilhetes`} pronto={setDados} sucesso="Foto do bilhete publicada.">Publicar foto do bilhete</BotaoEnviar>}
       </Papel>
     </>
@@ -260,7 +264,7 @@ function Resultado({ b, passou, setDados }: Props & { passou: boolean }) {
       {(b.status === 'fechado' || corrigir) && (
         <Papel>
           <h2 className="text-xl">{corrigir ? 'Corrigir resultado' : 'Registrar resultado'}</h2>
-          {b.concurso && <><p className="mt-1 mb-3 text-lapis">A consulta traz os números e o valor pago em cada faixa.</p><button type="button" className="botao botao-principal" disabled={ocupado} onClick={() => void enviar({ origem: 'caixa' })}>{ocupado ? 'Consultando' : `Buscar concurso ${b.concurso} na Caixa`}</button></>}
+          {b.concurso && <><p className="mt-1 mb-3 text-lapis">A consulta traz os números e o valor pago em cada faixa.</p><button type="button" className="botao botao-principal" disabled={ocupado} onClick={() => void enviar({ origem: 'caixa' })}>{ocupado ? 'Consultando' : `Buscar resultado do concurso ${b.concurso}`}</button></>}
           <form className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void enviar({ origem: 'manual', dezenas: ler(f.get('dezenas')), dezenas2: l.sorteios === 2 ? ler(f.get('dezenas2')) : null, extra: f.get('extra') }); }}>
             <Campo rotulo={l.sorteios === 2 ? 'Números do primeiro sorteio' : `${b.concurso ? 'Ou digite os' : 'Digite os'} ${l.sorteadas} números sorteados`} dica="Separados por espaço."><input className="campo" name="dezenas" inputMode="text" required /></Campo>
             {l.sorteios === 2 && <Campo rotulo="Números do segundo sorteio"><input className="campo" name="dezenas2" required /></Campo>}
@@ -272,6 +276,7 @@ function Resultado({ b, passou, setDados }: Props & { passou: boolean }) {
       {b.resultado && (
         <Papel>
           <h2 className="text-xl">Prêmio</h2>
+          <p className="text-[0.9375rem] text-lapis">Fonte dos números: {NOME_FONTE[b.resultado.fonte]}.</p>
           {b.premioEstimado !== null
             ? <p className="mt-1">{b.premioEstimado > 0 ? <>Pela tabela da Caixa, os jogos somam <strong>{reais(b.premioEstimado)}</strong>. Informe abaixo o valor que você recebeu.</> : 'Pela tabela da Caixa, nenhum jogo foi premiado.'}</p>
             : <p className="mt-1">Confira os acertos abaixo e informe o valor recebido.</p>}
@@ -288,7 +293,7 @@ function Resultado({ b, passou, setDados }: Props & { passou: boolean }) {
           {!corrigir && !pagando && <button type="button" className="link mt-4 min-h-11" onClick={() => setCorrigir(true)}>Corrigir números sorteados</button>}
         </Papel>
       )}
-      {b.resultado && <Papel><h2 className="mb-4 text-xl">Conferência dos jogos</h2><ListaJogos b={b} /></Papel>}
+      {b.resultado && <Papel><h2 className="mb-4 text-xl">Conferência dos jogos</h2><div className="mb-6 border-b border-linha pb-5"><Mapa b={b} /></div><ListaJogos b={b} /></Papel>}
     </>
   );
 }
@@ -301,9 +306,9 @@ function Fechar({ b, aoFechar, setDados }: PropsJanela) {
       <div className="space-y-4">
         <p>Ao fechar, jogos, cotas e pagamentos travam. Só dá para reabrir antes do sorteio, e o motivo fica no histórico.</p>
         <p><strong>{plural(b.totais.cotasPagas, 'cota paga', 'cotas pagas')}</strong> e <strong>{plural(b.jogos.length, 'jogo', 'jogos')}</strong>.</p>
-        {fora.length > 0 && <div className="rounded-lg bg-[#fbe9e7] p-3"><p className="font-semibold">Sem pagamento confirmado, ficam fora do prêmio:</p><p>{fora.map((p) => p.nome).join(', ')}</p></div>}
-        {b.totais.saldo < 0 && <p className="rounded-lg bg-[#fdf1dc] p-3">O valor arrecadado não cobre os jogos. Faltam {reais(-b.totais.saldo)}.</p>}
-        {!b.bilhetes.length && <p className="rounded-lg bg-[#fdf1dc] p-3">Ainda não há foto do bilhete oficial. Você pode publicá-la depois de fechar, de preferência antes do sorteio.</p>}
+        {fora.length > 0 && <div className="nota nota-erro"><p className="font-semibold">Sem pagamento confirmado, ficam fora do prêmio:</p><p>{fora.map((p) => p.nome).join(', ')}</p></div>}
+        {b.totais.saldo < 0 && <p className="nota nota-alerta">O valor arrecadado não cobre os jogos. Faltam {reais(-b.totais.saldo)}.</p>}
+        {!b.bilhetes.length && <p className="nota nota-alerta">Ainda não há foto do bilhete oficial. Você pode publicá-la depois de fechar, de preferência antes do sorteio.</p>}
         <button type="button" className="botao botao-principal w-full" disabled={ocupado} onClick={async () => { if (await executar(async () => setDados(await api('POST', `/api/boloes/${b.id}/fechar`)), 'Bolão fechado.')) aoFechar(); }}>Fechar bolão</button>
       </div>
     </Dialogo>
@@ -313,8 +318,10 @@ function Fechar({ b, aoFechar, setDados }: PropsJanela) {
 function ComMotivo({ b, acao, aoFechar, setDados }: PropsJanela & { acao: 'reabrir' | 'cancelar' }) {
   const ir = useNavigate();
   const { ocupado, executar } = useAcao();
+  const confirmar = useConfirmar();
   const reabrir = acao === 'reabrir';
-  const vazio = b.status === 'aberto' && b.participacoes.every((p) => p.pagamento === 'pendente');
+  const vazio = b.status === 'aberto' && !b.bilhetes.length && b.participacoes.every((p) => p.pagamento === 'pendente' && !p.comprovantes.length)
+    && !b.historico.some((h) => /^(Confirmou o pagamento|Fechou o bolão)/.test(h.texto));
   return (
     <Dialogo titulo={reabrir ? 'Reabrir bolão' : 'Cancelar bolão'} aoFechar={aoFechar}>
       <form className="space-y-4" onSubmit={async (e) => {
@@ -323,9 +330,9 @@ function ComMotivo({ b, acao, aoFechar, setDados }: PropsJanela & { acao: 'reabr
         if (await executar(async () => setDados(await api('POST', `/api/boloes/${b.id}/${acao}`, { motivo })), reabrir ? 'Bolão reaberto.' : 'Bolão cancelado.')) aoFechar();
       }}>
         <p>{reabrir ? 'Jogos, cotas e pagamentos voltam a aceitar mudanças.' : 'O bolão para de receber pagamentos e não pode ser retomado. A devolução do que já foi pago é feita por você.'} O motivo aparece para todos no histórico.</p>
-        <Campo rotulo="Motivo"><input className="campo" name="motivo" minLength={3} maxLength={200} required autoFocus /></Campo>
+        <Campo rotulo="Motivo"><input className="campo" name="motivo" minLength={3} maxLength={200} required data-foco /></Campo>
         <button className={`botao w-full ${reabrir ? 'botao-principal' : 'botao-perigo'}`} disabled={ocupado}>{reabrir ? 'Reabrir bolão' : 'Cancelar bolão'}</button>
-        {!reabrir && vazio && <button type="button" className="link min-h-11 w-full" disabled={ocupado} onClick={() => { if (confirm('Excluir este bolão por completo?')) void executar(async () => { await api('DELETE', `/api/boloes/${b.id}`); await ir(`/grupos/${b.grupoId}`, { replace: true }); }, 'Bolão excluído.'); }}>Foi criado por engano? Excluir sem deixar registro</button>}
+        {!reabrir && vazio && <button type="button" className="link min-h-11 w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Excluir este bolão?', texto: 'Ele some por completo, inclusive para quem já tem o link.', acao: 'Excluir bolão' })) void executar(async () => { await api('DELETE', `/api/boloes/${b.id}`); await ir(`/grupos/${b.grupoId}`, { replace: true }); }, 'Bolão excluído.'); }}>Foi criado por engano? Excluir sem deixar registro</button>}
       </form>
     </Dialogo>
   );

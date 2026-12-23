@@ -6,6 +6,7 @@ import { LISTA_LOTERIAS, LOTERIAS, precoJogo, type LoteriaId } from '../../share
 import { api, useDados } from '../api.ts';
 import { centavos, doCampo, paraCampo, plural, reais, valorCampo } from '../formato.ts';
 import { Campo, Carregando, Papel, useAcao, useAviso } from '../ui/base.tsx';
+import { Trevo } from '../ui/marca.tsx';
 import type { DadosGrupo } from './Grupo.tsx';
 
 /** Sorteio especial em destaque. Some da tela quando a data passa. */
@@ -40,12 +41,14 @@ function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
   });
   const mudar = (m: Partial<typeof f>) => setF((x) => ({ ...x, ...m }));
   const l = LOTERIAS[f.loteria];
+  // Depois do sorteio, só nome, prazo, valores e recado ainda podem mudar.
+  const sorteou = Boolean(b) && +new Date(b!.sorteioEm) <= Date.now();
   const mostrarEspecial = !b && Date.now() < +new Date(doCampo(ESPECIAL.sorteio));
 
   function buscarProximo() {
     void executar(async () => {
       const { proximo } = await api<{ proximo: { concurso: number; data: string } | null }>('GET', `/api/loterias/${f.loteria}/proximo`);
-      if (!proximo) return avisar('O site da Caixa não respondeu. Preencha o concurso e a data à mão.', true);
+      if (!proximo) return avisar('As fontes de resultado não responderam. Preencha o concurso e a data à mão.', true);
       const domingo = new Date(`${proximo.data}T12:00:00-03:00`).getUTCDay() === 0;
       mudar({ concurso: String(proximo.concurso), sorteio: `${proximo.data}T${domingo ? '11:00' : '21:00'}` });
       avisar('Concurso e data preenchidos. Confira o horário do sorteio.');
@@ -73,35 +76,37 @@ function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-4">
-      <Link to={b ? `/boloes/${b.id}` : `/grupos/${grupo!.id}`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> {b ? b.titulo : grupo!.nome}</Link>
+      <Link to={b ? `/boloes/${b.id}` : `/grupos/${grupo!.id}`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> {b ? b.titulo : grupo!.nome}</Link>
       <h1 className="mb-5 text-3xl">{b ? 'Editar bolão' : 'Novo bolão'}</h1>
       {mostrarEspecial && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-xl p-4 sm:px-6" style={{ background: LOTERIAS[ESPECIAL.loteria].cor, color: '#fff' }}>
-          <div className="max-w-sm"><p className="text-lg font-bold">{ESPECIAL.nome}</p><p>{ESPECIAL.aviso}</p></div>
-          <button type="button" className="botao botao-faixa" onClick={() => mudar({ titulo: ESPECIAL.nome, loteria: ESPECIAL.loteria, concurso: ESPECIAL.concurso, sorteio: ESPECIAL.sorteio, pagar: ESPECIAL.pagar })}>Preencher com ela</button>
+        <div className="mb-4 flex flex-wrap items-center gap-4 rounded-2xl p-4 sm:px-6" style={{ background: LOTERIAS[ESPECIAL.loteria].cor, color: '#fff' }}>
+          <Trevo loteria={ESPECIAL.loteria} tamanho={48} fundo={LOTERIAS[ESPECIAL.loteria].cor} />
+          <div className="min-w-52 flex-1"><p className="text-lg font-bold">{ESPECIAL.nome}</p><p>{ESPECIAL.aviso}</p></div>
+          <button type="button" className="botao botao-faixa-cheio" onClick={() => mudar({ titulo: ESPECIAL.nome, loteria: ESPECIAL.loteria, concurso: ESPECIAL.concurso, sorteio: ESPECIAL.sorteio, pagar: ESPECIAL.pagar })}>Usar estes dados</button>
         </div>
       )}
       <Papel>
         <form onSubmit={enviar} className="space-y-5">
           <Campo rotulo="Nome do bolão"><input className="campo" value={f.titulo} onChange={(e) => mudar({ titulo: e.target.value })} maxLength={80} required /></Campo>
-          <fieldset disabled={Boolean(b?.jogos.length)}>
+          {sorteou && <p className="nota nota-alerta">O sorteio já aconteceu. Loteria, concurso e data não podem mais mudar.</p>}
+          <fieldset disabled={sorteou || Boolean(b?.jogos.length)}>
             <legend className="mb-2 font-semibold">Loteria</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {LISTA_LOTERIAS.map((o) => (
-                <label key={o.id} className="relative flex min-h-12 items-center rounded-lg px-3 font-bold has-checked:outline-3 has-checked:outline-offset-2 has-checked:outline-tinta has-focus-visible:outline-[#6ea0ff] has-disabled:opacity-50" style={{ background: o.cor, color: o.corTexto }}>
+                <label key={o.id} className="relative flex min-h-14 items-center gap-2.5 rounded-xl px-3 leading-tight font-semibold outline-offset-2 has-checked:outline-3 has-checked:outline-tinta has-focus-visible:outline-3 has-focus-visible:outline-[#4c93ef] has-disabled:opacity-50" style={{ background: o.cor, color: o.corTexto }}>
                   <input type="radio" name="loteria" className="absolute inset-0 cursor-pointer opacity-0" checked={f.loteria === o.id} onChange={() => mudar({ loteria: o.id, concurso: '', sorteio: '' })} />
-                  {o.nome}
+                  <Trevo loteria={o.id} tamanho={28} fundo={o.cor} />{o.nome}
                 </label>
               ))}
             </div>
             <p className="mt-2 text-lapis">{b?.jogos.length ? 'Remova os jogos registrados para trocar a loteria.' : `Aposta simples de ${plural(l.base, 'número', 'números')}: ${reais(precoJogo(l, l.base, l.extra === 'trevos' ? '1 2' : null))}.`}</p>
           </fieldset>
           <div className="grid items-end gap-4 sm:grid-cols-2">
-            <Campo rotulo="Concurso (opcional)"><input className="campo" inputMode="numeric" pattern="[0-9]{1,5}" value={f.concurso} onChange={(e) => mudar({ concurso: e.target.value })} /></Campo>
-            <button type="button" className="botao" disabled={ocupado} onClick={buscarProximo}>Buscar próximo na Caixa</button>
+            <Campo rotulo="Concurso (opcional)"><input className="campo" inputMode="numeric" pattern="[0-9]{1,5}" disabled={sorteou} value={f.concurso} onChange={(e) => mudar({ concurso: e.target.value })} /></Campo>
+            <button type="button" className="botao" disabled={ocupado || sorteou} onClick={buscarProximo}>Buscar próximo concurso</button>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Campo rotulo="Data e hora do sorteio" dica="Horário de Brasília."><input className="campo" type="datetime-local" value={f.sorteio} onChange={(e) => mudar({ sorteio: e.target.value })} required /></Campo>
+            <Campo rotulo="Data e hora do sorteio" dica="Horário de Brasília."><input className="campo" type="datetime-local" disabled={sorteou} value={f.sorteio} onChange={(e) => mudar({ sorteio: e.target.value })} required /></Campo>
             <Campo rotulo="Pagar até" dica="Deixe folga para registrar os jogos."><input className="campo" type="datetime-local" value={f.pagar} max={f.sorteio || undefined} onChange={(e) => mudar({ pagar: e.target.value })} required /></Campo>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

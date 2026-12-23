@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Check, Clock, Minus, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 // Avisos
@@ -22,10 +22,37 @@ export function ProvedorAviso({ children }: { children: ReactNode }) {
   return (
     <ContextoAviso value={mostrar}>
       {children}
-      <div aria-live="polite" ref={caixa} popover="manual" className={`fixed inset-x-4 top-auto bottom-4 mx-auto w-fit max-w-lg rounded-lg px-4 py-3 font-semibold text-white ${aviso ? '' : 'hidden'} ${aviso?.erro ? 'bg-falta' : 'bg-tinta'}`}>
+      <div aria-live="polite" ref={caixa} popover="manual" className={`fixed inset-x-4 top-auto bottom-20 mx-auto w-fit max-w-lg rounded-xl px-5 py-3.5 font-semibold text-white shadow-[0_8px_24px_rgb(9_27_54/0.25)] sm:bottom-6 ${aviso ? '' : 'hidden'} ${aviso?.erro ? 'bg-falta' : 'bg-tinta'}`}>
         {aviso?.texto}
       </div>
     </ContextoAviso>
+  );
+}
+
+// Confirmação
+
+interface Pergunta { titulo: string; texto: string; acao: string }
+const ContextoConfirmar = createContext<(p: Pergunta) => Promise<boolean>>(async () => false);
+/** Pergunta antes de uma ação que não tem volta. */
+export const useConfirmar = () => useContext(ContextoConfirmar);
+
+export function ProvedorConfirmar({ children }: { children: ReactNode }) {
+  const [aberta, setAberta] = useState<(Pergunta & { responder: (sim: boolean) => void }) | null>(null);
+  const perguntar = useCallback((p: Pergunta) => new Promise<boolean>((responder) => setAberta({ ...p, responder })), []);
+  const responder = (sim: boolean) => { aberta?.responder(sim); setAberta(null); };
+  return (
+    <ContextoConfirmar value={perguntar}>
+      {children}
+      {aberta && (
+        <Dialogo titulo={aberta.titulo} aoFechar={() => responder(false)}>
+          <p>{aberta.texto}</p>
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <button type="button" className="botao" data-foco onClick={() => responder(false)}>Voltar</button>
+            <button type="button" className="botao botao-perigo" onClick={() => responder(true)}>{aberta.acao}</button>
+          </div>
+        </Dialogo>
+      )}
+    </ContextoConfirmar>
   );
 }
 
@@ -66,12 +93,16 @@ export function useCopiar() {
 export function Dialogo({ titulo, aoFechar, children, largo }: { titulo: string; aoFechar: () => void; children: ReactNode; largo?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => {
+    ref.current?.showModal();
+    // showModal foca o primeiro botão, que é o de fechar. O campo marcado é mais útil.
+    ref.current?.querySelector<HTMLElement>('[data-foco]')?.focus();
+  }, []);
   return (
-    <dialog ref={ref} aria-labelledby={id} onClose={aoFechar} className={`max-h-[92dvh] w-[min(calc(100vw-1.5rem),var(--l))] overflow-y-auto rounded-xl bg-papel p-5 text-tinta sm:p-6 ${largo ? '[--l:46rem]' : '[--l:32rem]'}`}>
+    <dialog ref={ref} aria-labelledby={id} onClose={aoFechar} className={`max-h-[92dvh] w-[min(calc(100vw-1.5rem),var(--l))] overflow-y-auto rounded-2xl bg-papel p-5 text-tinta sm:p-6 ${largo ? '[--l:46rem]' : '[--l:32rem]'}`}>
       <div className="mb-4 flex items-start justify-between gap-4">
         <h2 id={id} className="pt-1.5 text-xl">{titulo}</h2>
-        <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-balcao" aria-label="Fechar janela" onClick={() => ref.current?.close()}><X size={22} /></button>
+        <button type="button" className="botao-icone -mt-1 -mr-2" aria-label="Fechar janela" onClick={() => ref.current?.close()}><X size={22} /></button>
       </div>
       {children}
     </dialog>
@@ -81,7 +112,7 @@ export function Dialogo({ titulo, aoFechar, children, largo }: { titulo: string;
 export function Campo({ rotulo, dica, children }: { rotulo: string; dica?: ReactNode; children: ReactNode }) {
   return (
     <label className="block cursor-default">
-      <span className="mb-1 block font-semibold">{rotulo}</span>
+      <span className="mb-1.5 block font-semibold">{rotulo}</span>
       {children}
       {dica && <span className="mt-1 block text-[0.9375rem] text-lapis">{dica}</span>}
     </label>
@@ -90,11 +121,11 @@ export function Campo({ rotulo, dica, children }: { rotulo: string; dica?: React
 
 export function Abas<T extends string>({ abas, atual, trocar, rotulo }: { abas: { id: T; nome: string; conta?: number }[]; atual: T; trocar: (id: T) => void; rotulo: string }) {
   return (
-    <div role="group" aria-label={rotulo} className="flex gap-1 overflow-x-auto border-b-[1.5px] border-linha">
+    <div role="group" aria-label={rotulo} className="flex overflow-x-auto overflow-y-hidden border-b border-linha">
       {abas.map((a) => (
         <button key={a.id} type="button" aria-pressed={a.id === atual} onClick={() => trocar(a.id)}
-          className={`-mb-[1.5px] min-h-12 shrink-0 border-b-4 px-2.5 sm:px-3 font-semibold ${a.id === atual ? 'border-caneta text-tinta' : 'border-transparent text-lapis hover:text-tinta'}`}>
-          {a.nome}{a.conta !== undefined && <span className="ml-1.5 font-normal">{a.conta}</span>}
+          className={`relative min-h-12 shrink-0 px-3 font-semibold after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-t-full sm:px-4 sm:after:inset-x-4 ${a.id === atual ? 'text-caneta after:bg-caneta' : 'text-lapis hover:text-tinta'}`}>
+          {a.nome}{a.conta !== undefined && <span className={`ml-2 rounded-full px-2 py-0.5 text-sm ${a.id === atual ? 'bg-caneta-clara' : 'bg-[#e3e9f1]'}`}>{a.conta}</span>}
         </button>
       ))}
     </div>
@@ -102,16 +133,16 @@ export function Abas<T extends string>({ abas, atual, trocar, rotulo }: { abas: 
 }
 
 const SITUACOES = {
-  pago: ['Pago', 'text-pago'],
-  em_analise: ['Em conferência', 'text-analise'],
-  pendente: ['Falta pagar', 'text-falta'],
-  fora: ['Ficou fora', 'text-lapis'],
+  pago: ['Pago', 'bg-pago-claro text-pago', Check],
+  em_analise: ['Em conferência', 'bg-analise-claro text-analise', Clock],
+  pendente: ['Falta pagar', 'bg-falta-claro text-falta', Minus],
+  fora: ['Ficou fora', 'bg-balcao text-lapis', Minus],
 } as const;
 export function Situacao({ pagamento, encerrado }: { pagamento: 'pago' | 'em_analise' | 'pendente'; encerrado: boolean }) {
-  const [nome, cor] = SITUACOES[encerrado && pagamento !== 'pago' ? 'fora' : pagamento];
+  const [nome, cor, Icone] = SITUACOES[encerrado && pagamento !== 'pago' ? 'fora' : pagamento];
   return (
-    <span className={`inline-flex items-center gap-2 font-semibold whitespace-nowrap ${cor}`}>
-      <span aria-hidden className={`size-3 shrink-0 rounded-[3px] border-2 border-current ${pagamento === 'pago' ? 'bg-current' : pagamento === 'em_analise' && !encerrado ? 'bg-linear-to-t from-current from-50% to-transparent to-50%' : ''}`} />
+    <span className={`inline-flex items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-[0.9375rem] font-semibold whitespace-nowrap ${cor}`}>
+      <Icone size={16} strokeWidth={2.75} aria-hidden />
       {nome}
     </span>
   );
@@ -120,7 +151,7 @@ export function Situacao({ pagamento, encerrado }: { pagamento: 'pago' | 'em_ana
 export const NOME_STATUS = { aberto: 'Aberto', fechado: 'Fechado, aguardando sorteio', apurado: 'Resultado conferido', cancelado: 'Cancelado' } as const;
 
 export function Papel({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-xl bg-papel p-4 sm:p-6 ${className}`}>{children}</section>;
+  return <section className={`rounded-2xl border border-linha bg-papel p-4 sm:p-6 ${className}`}>{children}</section>;
 }
 
 export function Carregando({ erro, tentar }: { erro?: Error | null; tentar?: () => void }) {
@@ -131,7 +162,7 @@ export function Carregando({ erro, tentar }: { erro?: Error | null; tentar?: () 
           <p className="text-lg font-semibold">{erro.message}</p>
           {tentar && <button type="button" className="botao mt-4" onClick={tentar}>Tentar de novo</button>}
         </>
-      ) : <p className="text-lapis">Carregando</p>}
+      ) : <><span className="sr-only">Carregando</span><div aria-hidden className="space-y-3"><div className="esqueleto h-24" /><div className="esqueleto h-16" /><div className="esqueleto h-16" /></div></>}
     </div>
   );
 }

@@ -5,10 +5,11 @@ export const coresLoteria = (l: Loteria) => ({ '--lot': l.cor, '--lot-texto': l.
 
 const colunasDe = (l: Loteria) => (l.colunas ? 7 : l.id === 'lotofacil' ? 5 : l.id === 'diadesorte' ? 7 : 10);
 const numeros = (l: Loteria) => Array.from({ length: l.ate - l.de + 1 }, (_, i) => l.de + i);
+const larguraDe = (l: Loteria) => (colunasDe(l) === 5 ? 'max-w-72' : colunasDe(l) === 7 ? 'max-w-96' : 'max-w-2xl');
 
 /**
  * Volante com a contagem de jogos por número. Quanto mais jogos usam o número,
- * mais preenchida fica a casa. Depois do sorteio, os sorteados ganham contorno.
+ * mais forte fica a casa. Depois do sorteio, os sorteados ganham contorno.
  */
 export function MapaVolante({ l, jogos, sorteados }: { l: Loteria; jogos: number[][]; sorteados: number[][] }) {
   const casas = l.colunas
@@ -18,22 +19,25 @@ export function MapaVolante({ l, jogos, sorteados }: { l: Loteria; jogos: number
   const temResultado = sorteados.length > 0;
   const apostados = casas.filter((c) => c.usos).length;
   return (
-    <div role="img" aria-label={jogos.length ? `Volante da ${l.nome} com ${apostados} números apostados pelo grupo` : `Volante da ${l.nome}, ainda sem jogos`}
-      className="grid gap-1" style={{ gridTemplateColumns: `repeat(${colunasDe(l)}, minmax(0, 1fr))`, color: l.corTexto }}>
-      {casas.map((c) => {
-        const fundoClaro = l.corTexto === '#ffffff';
-        // Antes do sorteio, a intensidade conta os jogos. Depois, separa os acertos do resto.
-        const forca = !c.usos ? 0 : temResultado ? (c.saiu ? 100 : 30) : 35 + (65 * c.usos) / maior;
-        return (
-          <span key={c.chave} className="casa" style={{
-            background: forca ? `color-mix(in srgb, ${l.corTexto} ${forca}%, ${l.cor})` : 'transparent',
-            color: !forca ? l.corTexto : fundoClaro ? (forca === 100 ? l.cor : '#0b1218') : forca > 45 ? '#ffffff' : l.corTexto,
-            borderColor: c.saiu ? l.corTexto : forca ? 'transparent' : `color-mix(in srgb, ${l.corTexto} 45%, ${l.cor})`,
-            borderWidth: c.saiu ? '3px' : undefined,
-          }}>{formatarDezena(l, c.n)}</span>
-        );
-      })}
-    </div>
+    <figure>
+      <div role="img" aria-label={`Volante da ${l.nome} com ${apostados} números apostados pelo grupo`}
+        className={`grid gap-1 ${larguraDe(l)}`} style={{ gridTemplateColumns: `repeat(${colunasDe(l)}, minmax(0, 1fr))` }}>
+        {casas.map((c) => {
+          // Antes do sorteio, a força conta os jogos. Depois, separa os acertos do resto.
+          const forca = !c.usos ? 0 : temResultado ? (c.saiu ? 100 : 16) : c.usos === maior ? 100 : 14 + (30 * c.usos) / maior;
+          return (
+            <span key={c.chave} className="casa" style={{
+              background: forca ? `color-mix(in srgb, ${l.cor} ${forca}%, #fff)` : '#fff',
+              color: forca === 100 ? l.corTexto : forca || c.saiu ? '#12233b' : '#5c6c83',
+              ...(c.saiu ? { borderColor: '#12233b', boxShadow: 'inset 0 0 0 1px #12233b' } : forca ? { borderColor: 'transparent' } : {}),
+            }}>{formatarDezena(l, c.n)}</span>
+          );
+        })}
+      </div>
+      <figcaption className="mt-2.5 max-w-prose text-[0.9375rem] text-lapis">
+        {temResultado ? 'Cor cheia com contorno: apostado e sorteado. Só contorno: sorteado, sem aposta. Cor suave: apostado, não saiu.' : 'Quanto mais forte a cor, mais jogos do grupo usam o número.'}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -41,14 +45,14 @@ export function MapaVolante({ l, jogos, sorteados }: { l: Loteria; jogos: number
 export function VolanteMarcar({ l, marcados, mudar }: { l: Loteria; marcados: (number | null)[]; mudar: (m: (number | null)[]) => void }) {
   const casa = (chave: string, n: number, marcado: boolean, rotulo: string, clicar: () => void, cheio: boolean) => (
     <button key={chave} type="button" aria-pressed={marcado} aria-label={rotulo} disabled={cheio && !marcado} onClick={clicar}
-      className={`casa aspect-auto min-h-10 ${marcado ? 'border-caneta bg-caneta text-white' : 'border-[#8596a3] bg-white hover:bg-caneta-clara disabled:opacity-45'}`}>
+      className={`casa aspect-auto min-h-11 transition-colors ${marcado ? 'border-(--lot) bg-(--lot) text-(--lot-texto)' : 'border-contorno bg-white hover:bg-balcao disabled:opacity-40'}`}>
       {formatarDezena(l, n)}
     </button>
   );
-  const estilo = { gridTemplateColumns: `repeat(${colunasDe(l)}, minmax(0, 1fr))` };
+  const estilo = { gridTemplateColumns: `repeat(${colunasDe(l)}, minmax(0, 1fr))`, ...coresLoteria(l) };
   if (l.colunas) {
     return (
-      <div className="grid max-w-md gap-1" style={estilo}>
+      <div className="grid max-w-96 gap-1" style={estilo}>
         {numeros(l).flatMap((n) => Array.from({ length: 7 }, (_, c) => casa(`${n}-${c}`, n, marcados[c] === n, `Coluna ${c + 1}, número ${n}`, () => {
           const novo = Array.from({ length: 7 }, (_, i) => marcados[i] ?? null);
           novo[c] = novo[c] === n ? null : n;
@@ -59,20 +63,32 @@ export function VolanteMarcar({ l, marcados, mudar }: { l: Loteria; marcados: (n
   }
   const cheio = marcados.length >= l.max;
   return (
-    <div className={`grid gap-1 ${colunasDe(l) < 10 ? 'max-w-sm' : ''}`} style={estilo}>
+    <div className={`grid gap-1 ${colunasDe(l) < 10 ? 'max-w-96' : ''}`} style={estilo}>
       {numeros(l).map((n) => casa(String(n), n, marcados.includes(n), `Número ${n}`, () => mudar(marcados.includes(n) ? marcados.filter((m) => m !== n) : [...marcados, n]), cheio))}
     </div>
   );
 }
 
-/** As dezenas de um jogo ou sorteio, em linha. Os acertos aparecem preenchidos. */
+/** Números de um jogo, em bolas. Os acertos aparecem preenchidos com a cor da loteria. */
 export function Dezenas({ l, dezenas, sorteio }: { l: Loteria; dezenas: number[]; sorteio?: number[] | null }) {
   return (
-    <span className="flex flex-wrap gap-1">
+    <span className="flex flex-wrap gap-1" style={coresLoteria(l)}>
       {dezenas.map((n, i) => {
         const acerto = sorteio ? (l.colunas ? sorteio[i] === n : sorteio.includes(n)) : false;
-        return <span key={i} className={`dezena ${acerto ? 'dezena-acerto' : ''}`}>{formatarDezena(l, n)}{acerto && <span className="sr-only"> acertou</span>}</span>;
+        return <span key={i} className={`bola ${dezenas.length > 20 ? 'bola-pequena' : ''} ${acerto ? 'bola-cheia' : ''}`}>{formatarDezena(l, n)}{acerto && <span className="sr-only"> acertou</span>}</span>;
       })}
+    </span>
+  );
+}
+
+/** Números sorteados, sempre preenchidos. Sobre a cor da loteria (`naFaixa`), as bolas ficam brancas. */
+export function Sorteados({ l, dezenas, naFaixa }: { l: Loteria; dezenas: number[]; naFaixa?: boolean }) {
+  const pequena = dezenas.length > 15 ? 'bola-pequena' : '';
+  return (
+    <span className={`flex flex-wrap ${naFaixa ? 'gap-1.5' : 'gap-1'}`} style={coresLoteria(l)}>
+      {dezenas.map((n, i) => naFaixa
+        ? <span key={i} className={`bola ${pequena || 'bola-faixa'}`} style={{ color: l.corTexto === '#ffffff' ? l.cor : l.corTexto }}>{formatarDezena(l, n)}</span>
+        : <span key={i} className={`bola bola-cheia ${pequena}`}>{formatarDezena(l, n)}</span>)}
     </span>
   );
 }

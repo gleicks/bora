@@ -1,0 +1,50 @@
+import type { LoteriaId } from '../../shared/loterias.ts';
+
+/** Folha apontando para cima, com a ponta no centro do desenho (24, 24). */
+const CORACAO = 'M24 23.2C17 17.4 12.4 12.8 15.2 7.4 17.2 3.6 22 4.2 24 8 26 4.2 30.8 3.6 32.8 7.4 35.6 12.8 31 17.4 24 23.2Z';
+const PETALA = 'M24 22.5C18.5 17.5 17 13 17.6 9.4 18.2 5.6 20.8 3.2 24 3.2S29.8 5.6 30.4 9.4C31 13 29.5 17.5 24 22.5Z';
+
+/**
+ * Desenhos próprios do Cota Certa, não os logotipos oficiais da Caixa.
+ * Cada loteria tem um trevo diferente, para ser reconhecida também sem a cor.
+ */
+const DESENHO: Record<LoteriaId, { folhas: number; forma: string; largura: number; alternar?: boolean; centro?: 'bola' | 'mais' }> = {
+  megasena: { folhas: 6, forma: PETALA, largura: 1 },
+  lotofacil: { folhas: 4, forma: CORACAO, largura: 0.98 },
+  quina: { folhas: 5, forma: CORACAO, largura: 0.76 },
+  lotomania: { folhas: 10, forma: PETALA, largura: 0.5 },
+  duplasena: { folhas: 6, forma: PETALA, largura: 1, alternar: true },
+  timemania: { folhas: 5, forma: PETALA, largura: 1.2, centro: 'bola' },
+  diadesorte: { folhas: 8, forma: PETALA, largura: 0.66, centro: 'bola' },
+  supersete: { folhas: 7, forma: PETALA, largura: 0.8 },
+  maismilionaria: { folhas: 4, forma: CORACAO, largura: 0.98, centro: 'mais' },
+};
+
+/** Usa a cor do texto em volta. `fundo` é a cor atrás do trevo, para recortar o centro. */
+export function Trevo({ loteria, tamanho = 32, fundo = '#fff', className = '' }: { loteria: LoteriaId; tamanho?: number; fundo?: string; className?: string }) {
+  const d = DESENHO[loteria];
+  return (
+    <svg viewBox="0 0 48 48" width={tamanho} height={tamanho} fill="currentColor" aria-hidden className={`shrink-0 ${className}`}>
+      {Array.from({ length: d.folhas }, (_, i) => (
+        <path key={i} d={d.forma} opacity={d.alternar && i % 2 ? 0.5 : 1}
+          transform={`rotate(${(360 / d.folhas) * i + (d.folhas === 4 ? 45 : 0)} 24 24) translate(24 0) scale(${d.largura} 1) translate(-24 0)`} />
+      ))}
+      {d.centro === 'bola' && <circle cx="24" cy="24" r="5.5" stroke={fundo} strokeWidth="2.5" />}
+      {d.centro === 'mais' && <><circle cx="24" cy="24" r="7.5" stroke={fundo} strokeWidth="2.5" /><path d="M24 20.2v7.6M20.2 24h7.6" stroke={fundo} strokeWidth="2.4" strokeLinecap="round" /></>}
+    </svg>
+  );
+}
+
+/** Símbolo do sistema: uma bola de sorteio com a cota marcada. */
+export function Simbolo({ tamanho = 34 }: { tamanho?: number }) {
+  return (
+    <svg viewBox="0 0 32 32" width={tamanho} height={tamanho} aria-hidden className="shrink-0">
+      <circle cx="16" cy="16" r="16" fill="#0b51ab" />
+      <path d="M16 16V3.5A12.5 12.5 0 0 1 28.5 16Z" fill="#ffb03a" />
+      <path d="m9.2 16.8 4.6 4.6 9-9.6" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+export function Marca({ clara }: { clara?: boolean }) {
+  return <span className={`inline-flex items-center gap-2.5 text-lg font-bold tracking-tight ${clara ? 'text-white' : 'text-tinta'}`}><Simbolo /> Cota Certa</span>;
+}

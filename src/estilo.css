@@ -1,53 +1,79 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/onest';
 
 @theme {
-  --font-sans: 'Archivo Variable', system-ui, sans-serif;
-  --color-balcao: #e6ebef;
+  --font-sans: 'Onest Variable', system-ui, sans-serif;
+  --color-balcao: #f2f5f9;
   --color-papel: #ffffff;
-  --color-tinta: #16232e;
-  --color-lapis: #53626e;
-  --color-linha: #c7d1d9;
-  --color-caneta: #1746a2;
-  --color-caneta-clara: #e3ebfb;
-  --color-pago: #0a6b42;
-  --color-analise: #8a4b00;
-  --color-falta: #a8231c;
+  --color-tinta: #12233b;
+  --color-lapis: #52627a;
+  --color-linha: #dae2ec;
+  --color-contorno: #8292a8;
+  --color-caneta: #0b51ab;
+  --color-caneta-escura: #083a7c;
+  --color-caneta-clara: #e6effb;
+  --color-pago: #0b6b43;
+  --color-pago-claro: #e2f4ea;
+  --color-analise: #8a4a00;
+  --color-analise-claro: #fff0d9;
+  --color-falta: #b0241c;
+  --color-falta-claro: #fdeae8;
 }
 
 @layer base {
-  html { background: var(--color-balcao); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+  html { background: var(--color-balcao); color: var(--color-tinta); font-variant-numeric: tabular-nums; accent-color: var(--color-caneta); scrollbar-color: #a9b6c7 transparent; }
   body { font-size: 1rem; line-height: 1.5; -webkit-text-size-adjust: 100%; }
-  h1, h2, h3 { font-weight: 750; font-stretch: 112%; line-height: 1.15; text-wrap: balance; }
+  h1, h2, h3 { font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
   button, label, summary, select { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
-  :focus-visible { outline: 3px solid #6ea0ff; outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: #bcd5f7; color: var(--color-tinta); }
+  :focus-visible { outline: 3px solid #4c93ef; outline-offset: 2px; border-radius: 6px; }
   dialog { margin: auto; }
-  dialog::backdrop { background: rgb(22 35 46 / 0.55); }
+  dialog::backdrop { background: rgb(9 27 54 / 0.55); }
 }
 
 @layer components {
-  .botao { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.5rem 1rem; border-radius: 0.5rem; font-weight: 650; border: 1.5px solid var(--color-linha); background: var(--color-papel); color: var(--color-tinta); text-align: center; line-height: 1.2; }
-  .botao:hover:not(:disabled) { border-color: var(--color-tinta); }
-  .botao:disabled { opacity: 0.55; }
-  .botao-principal { background: var(--color-caneta); border-color: var(--color-caneta); color: #fff; }
-  .botao-principal:hover:not(:disabled) { background: #0f3480; border-color: #0f3480; }
+  .botao { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.5rem 1.125rem; border-radius: 0.75rem; font-weight: 600; border: 1px solid #c3cfdd; background: var(--color-papel); color: var(--color-tinta); text-align: center; line-height: 1.2; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+  .botao:hover:not(:disabled) { border-color: var(--color-caneta); color: var(--color-caneta); }
+  .botao:active:not(:disabled) { background: var(--color-caneta-clara); }
+  .botao:disabled { opacity: 0.5; }
+  .botao-principal, .botao-principal:hover:not(:disabled) { background: var(--color-caneta); border-color: var(--color-caneta); color: #fff; }
+  .botao-principal:hover:not(:disabled), .botao-principal:active:not(:disabled) { background: var(--color-caneta-escura); border-color: var(--color-caneta-escura); }
   .botao-perigo { color: var(--color-falta); }
-  .botao-faixa { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 55%, transparent); }
-  .botao-faixa:hover:not(:disabled) { border-color: currentColor; }
-  .botao-pequeno { min-height: 2.5rem; padding: 0.375rem 0.75rem; font-size: 0.9375rem; }
-  .campo { width: 100%; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 1.5px solid #8596a3; border-radius: 0.5rem; background: #fff; }
+  .botao-perigo:hover:not(:disabled) { color: var(--color-falta); border-color: var(--color-falta); }
+  .botao-perigo:active:not(:disabled) { background: var(--color-falta-claro); }
+  /* Sobre a cor da loteria: herda a cor do texto dela. */
+  .botao-faixa { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 50%, transparent); }
+  .botao-faixa:hover:not(:disabled) { color: inherit; border-color: currentColor; }
+  .botao-faixa:active:not(:disabled) { background: color-mix(in srgb, currentColor 15%, transparent); }
+  .botao-faixa-cheio, .botao-faixa-cheio:hover:not(:disabled) { background: #fff; border-color: #fff; color: var(--color-tinta); }
+  .botao-faixa-cheio:hover:not(:disabled) { background: #edf2f8; }
+  .botao-pequeno { min-height: 2.5rem; padding: 0.375rem 0.875rem; font-size: 0.9375rem; }
+  .botao-icone { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex-shrink: 0; border-radius: 0.75rem; color: var(--color-lapis); }
+  .botao-icone:hover:not(:disabled) { background: var(--color-balcao); color: var(--color-tinta); }
+
+  .campo { width: 100%; min-height: 2.75rem; padding: 0.5rem 0.875rem; border: 1px solid var(--color-contorno); border-radius: 0.75rem; background: #fff; caret-color: var(--color-caneta); }
+  .campo:hover:not(:disabled) { border-color: var(--color-lapis); }
+  .campo:focus-visible { outline-offset: 0; border-radius: 0.75rem; }
+  .campo:disabled { background: var(--color-balcao); color: var(--color-lapis); cursor: not-allowed; }
+  .campo::placeholder { color: #64748b; }
   .link { color: var(--color-caneta); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .nota { border-radius: 0.75rem; padding: 0.75rem 1rem; background: var(--color-caneta-clara); }
+  .nota-alerta { background: var(--color-analise-claro); }
+  .nota-erro { background: var(--color-falta-claro); }
 
-  /* Casa do volante: o contorno impresso que a caneta preenche. */
-  .casa { display: grid; place-items: center; aspect-ratio: 1.12; border: 1.5px solid currentColor; border-radius: 0.3rem; font-size: clamp(0.72rem, 2.9vw, 0.95rem); font-weight: 600; line-height: 1; min-width: 0; }
-  .dezena { display: inline-grid; place-items: center; min-width: 2.15rem; height: 1.95rem; padding-inline: 0.25rem; border: 1.5px solid #8596a3; border-radius: 0.3rem; font-weight: 650; }
-  .dezena-acerto { background: var(--lot); color: var(--lot-texto); border-color: color-mix(in srgb, var(--lot) 80%, #000); }
+  /* Casa do volante e bola do sorteio: as duas formas em que um número aparece. */
+  .casa { display: grid; place-items: center; aspect-ratio: 1.15; border: 1px solid var(--color-linha); border-radius: 0.5rem; font-size: clamp(0.72rem, 2.9vw, 0.9375rem); font-weight: 600; line-height: 1; min-width: 0; }
+  .bola { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; flex-shrink: 0; border: 1px solid #b4c1d1; border-radius: 50%; font-weight: 650; font-size: 0.9375rem; line-height: 1; background: #fff; }
+  .bola-cheia { background: var(--lot); color: var(--lot-texto); border-color: var(--lot); }
+  .bola-faixa { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; font-weight: 700; border-color: transparent; }
+  .bola-pequena { width: 1.875rem; height: 1.875rem; font-size: 0.8125rem; }
 
-  /* Picote entre a faixa colorida e o papel, como no canhoto. */
-  .picote { height: 10px; background: radial-gradient(circle at 8px 10px, var(--color-balcao) 5px, transparent 5.5px) 0 0 / 16px 10px repeat-x; }
+  .esqueleto { border-radius: 0.75rem; background: #e3e9f1; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  dialog[open] { animation: abrir 0.16s ease-out; }
-  @keyframes abrir { from { opacity: 0; transform: translateY(8px); } }
+  dialog[open] { animation: abrir 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes abrir { from { opacity: 0; transform: translateY(12px); } }
+  .esqueleto { animation: respirar 1.4s ease-in-out infinite alternate; }
+  @keyframes respirar { to { opacity: 0.5; } }
 }

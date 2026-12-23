@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import type { BolaoCompleto, BolaoPublico } from '../../server/boloes.ts';
-import { LOTERIAS, formatarDezena, trevosDe } from '../../shared/loterias.ts';
+import { LOTERIAS, trevosDe } from '../../shared/loterias.ts';
 import { diaHora, diaLongo, falta, hora, plural, reais } from '../formato.ts';
 import { NOME_STATUS, Papel } from './base.tsx';
-import { Dezenas, MapaVolante, coresLoteria } from './volante.tsx';
+import { NOME_EXTRA } from '../paginas/Resultados.tsx';
+import { Trevo } from './marca.tsx';
+import { Dezenas, MapaVolante, Sorteados } from './volante.tsx';
 
 type B = BolaoCompleto | BolaoPublico;
 export const encerrado = (b: { status: string }) => b.status !== 'aberto';
@@ -11,49 +13,40 @@ export const encerrado = (b: { status: string }) => b.status !== 'aberto';
 export function FaixaBolao({ b, topo, acoes }: { b: B; topo: ReactNode; acoes?: ReactNode }) {
   const l = LOTERIAS[b.loteria];
   const r = b.resultado;
+  const situacao = b.status === 'aberto' ? `${NOME_STATUS.aberto}, ${falta(b.sorteioEm)}` : NOME_STATUS[b.status];
   return (
-    <header style={{ background: l.cor, color: l.corTexto }}>
-      <div className="mx-auto max-w-5xl px-4 pt-3 pb-8">
+    <header className="relative overflow-hidden" style={{ background: l.cor, color: l.corTexto }}>
+      <Trevo loteria={b.loteria} tamanho={420} fundo={l.cor} className="pointer-events-none absolute -top-14 -right-24 opacity-10 max-sm:hidden" />
+      <div className="relative mx-auto max-w-5xl px-4 pt-3 pb-8">
         <div className="mb-5 flex min-h-11 items-center justify-between gap-3">{topo}</div>
-        <div className="grid gap-7 md:grid-cols-[1fr_minmax(0,23rem)] md:gap-12">
-          <div>
-            <h1 className="text-3xl [overflow-wrap:anywhere] sm:text-[2.6rem]">{b.titulo}</h1>
-            <p className="mt-2 text-lg font-semibold">{l.nome}{b.concurso ? `, concurso ${b.concurso}` : ''}</p>
-            <p className="mt-4 text-lg first-letter:uppercase">{diaLongo(b.sorteioEm)}, às {hora(b.sorteioEm)}</p>
-            <p className="font-semibold">{b.status === 'aberto' || b.status === 'fechado' ? `${NOME_STATUS[b.status]}${b.status === 'aberto' ? `, ${falta(b.sorteioEm)}` : ''}` : NOME_STATUS[b.status]}</p>
-            {r && (
-              <div className="mt-5">
-                <p className="mb-1.5 font-semibold">{r.dezenas2 ? 'Primeiro sorteio' : 'Números sorteados'}</p>
-                <Sorteio b={b} dezenas={r.dezenas} />
-                {r.dezenas2 && <><p className="mt-3 mb-1.5 font-semibold">Segundo sorteio</p><Sorteio b={b} dezenas={r.dezenas2} /></>}
-                {r.extra && <p className="mt-2">{l.extra === 'mes' ? 'Mês da sorte' : l.extra === 'time' ? 'Time do coração' : 'Trevos'}: <strong>{r.extra}</strong></p>}
-              </div>
-            )}
-            {acoes && <div className="mt-6 flex flex-wrap gap-2">{acoes}</div>}
+        <p className="flex items-center gap-2.5 text-lg font-semibold"><Trevo loteria={b.loteria} tamanho={32} fundo={l.cor} />{l.nome}{b.concurso ? `, concurso ${b.concurso}` : ''}</p>
+        <h1 className="mt-2 max-w-3xl text-3xl [overflow-wrap:anywhere] sm:text-[2.5rem]">{b.titulo}</h1>
+        <p className="mt-3 text-lg"><span className="inline-block first-letter:uppercase">{diaLongo(b.sorteioEm)}, às {hora(b.sorteioEm)}</span><br /><strong className="font-semibold">{situacao}</strong></p>
+        {r && (
+          <div className="mt-5">
+            <p className="mb-2 font-semibold">{r.dezenas2 ? 'Primeiro sorteio' : 'Números sorteados'}</p>
+            <Sorteados l={l} dezenas={r.dezenas} naFaixa />
+            {r.dezenas2 && <><p className="mt-3 mb-2 font-semibold">Segundo sorteio</p><Sorteados l={l} dezenas={r.dezenas2} naFaixa /></>}
+            {r.extra && l.extra && <p className="mt-3">{NOME_EXTRA[l.extra]}: <strong>{r.extra}</strong></p>}
           </div>
-          <div>
-            <MapaVolante l={l} jogos={b.jogos.map((j) => j.dezenas)} sorteados={r ? [r.dezenas, ...(r.dezenas2 ? [r.dezenas2] : [])] : []} />
-            <p className="mt-2 text-[0.9375rem]">
-              {!b.jogos.length ? 'Os números preenchidos aparecem aqui quando os jogos forem registrados.'
-                : r ? 'Casa cheia: apostado e sorteado. Só contorno grosso: sorteado, sem aposta. Casa suave: apostado, não saiu.' : 'Quanto mais preenchida a casa, mais jogos do grupo usam o número.'}
-            </p>
-          </div>
-        </div>
+        )}
+        {acoes && <div className="mt-6 flex flex-wrap gap-2">{acoes}</div>}
       </div>
-      <div className="picote" aria-hidden />
     </header>
   );
 }
-function Sorteio({ b, dezenas }: { b: B; dezenas: number[] }) {
-  const l = LOTERIAS[b.loteria];
-  return <p className="flex flex-wrap gap-1.5">{dezenas.map((n, i) => <span key={i} className="grid h-11 min-w-11 place-items-center rounded-md px-1 text-xl font-bold" style={{ background: l.corTexto, color: l.corTexto === '#ffffff' ? l.cor : '#fff' }}>{formatarDezena(l, n)}</span>)}</p>;
+
+/** Volante com todos os jogos do grupo somados. */
+export function Mapa({ b }: { b: B }) {
+  const r = b.resultado;
+  return <MapaVolante l={LOTERIAS[b.loteria]} jogos={b.jogos.map((j) => j.dezenas)} sorteados={r ? [r.dezenas, ...(r.dezenas2 ? [r.dezenas2] : [])] : []} />;
 }
 
 /** Prestação de contas em linhas somadas, como em um extrato. */
 export function Contas({ b }: { b: B }) {
   const t = b.totais;
   const linha = (nome: string, valor: string, detalhe?: string, forte?: boolean) => (
-    <div className={`flex items-baseline justify-between gap-4 py-2 ${forte ? 'border-t-[1.5px] border-tinta font-bold' : 'border-t border-linha first:border-0'}`}>
+    <div className={`flex items-baseline justify-between gap-4 py-2 ${forte ? 'border-t border-tinta text-lg font-bold' : 'border-t border-linha first:border-0'}`}>
       <dt>{nome}{detalhe && <span className="block text-[0.9375rem] font-normal text-lapis">{detalhe}</span>}</dt>
       <dd className="whitespace-nowrap">{valor}</dd>
     </div>
@@ -68,7 +61,7 @@ export function Contas({ b }: { b: B }) {
         {linha(t.saldo < 0 ? 'Falta para cobrir os jogos' : 'Saldo', reais(Math.abs(t.saldo)), undefined, true)}
       </dl>
       {b.status === 'apurado' && b.premio !== null && (
-        <div className="mt-4 rounded-lg bg-caneta-clara p-4">
+        <div className="nota mt-4">
           {b.premio > 0 ? (
             <>
               <p className="text-lg font-bold">Prêmio de {reais(b.premio)}</p>
@@ -89,9 +82,9 @@ export function ListaJogos({ b, acao }: { b: B; acao?: (id: string) => ReactNode
   return (
     <ol className="divide-y divide-linha">
       {b.jogos.map((j, i) => (
-        <li key={j.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-          <span className="w-7 shrink-0 pt-1 text-lapis" aria-label={`Jogo ${i + 1}`}>{i + 1}.</span>
-          <div className="min-w-0 flex-1 space-y-2" style={coresLoteria(l)}>
+        <li key={j.id} className="flex items-start gap-2 py-4 first:pt-0 last:pb-0">
+          <span className="w-7 shrink-0 pt-1.5 text-lapis" aria-label={`Jogo ${i + 1}`}>{i + 1}.</span>
+          <div className="min-w-0 flex-1 space-y-2">
             <Dezenas l={l} dezenas={j.dezenas} sorteio={r?.dezenas} />
             {r?.dezenas2 && <div><span className="text-[0.9375rem] text-lapis">Segundo sorteio</span><Dezenas l={l} dezenas={j.dezenas} sorteio={r.dezenas2} /></div>}
             <p className="flex flex-wrap gap-x-4 text-[0.9375rem] text-lapis">
@@ -117,7 +110,7 @@ export function Bilhetes({ b, url, acao }: { b: B; url: (id: string) => string; 
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       {b.bilhetes.map((a, i) => (
         <li key={a.id}>
-          <a href={url(a.id)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-linha bg-balcao">
+          <a href={url(a.id)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-linha bg-balcao">
             {a.mime === 'application/pdf'
               ? <span className="grid aspect-[3/4] place-items-center font-semibold">Abrir PDF {i + 1}</span>
               : <img src={url(a.id)} alt={`Foto ${i + 1} do bilhete oficial`} loading="lazy" className="aspect-[3/4] w-full object-cover" />}

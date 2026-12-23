@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { TIPOS_PIX } from '../../shared/pix.ts';
 import { api, useDados } from '../api.ts';
 import { plural, telefone } from '../formato.ts';
-import { Abas, Campo, Carregando, Dialogo, Papel, useAcao } from '../ui/base.tsx';
+import { Abas, Campo, Carregando, Dialogo, Papel, useAcao, useConfirmar } from '../ui/base.tsx';
 import { LinhaBolao, type Resumo } from './Painel.tsx';
 
 interface Pessoa { id: string; nome: string; telefone: string; email: string; observacao: string; ativo: boolean; boloes: number }
@@ -23,17 +23,15 @@ export function Grupo() {
   if (!g) return <Carregando erro={erro} tentar={recarregar} />;
   // Em um grupo novo, o primeiro passo é cadastrar as pessoas.
   const atual = aba ?? (g.pessoas.length ? 'boloes' : 'pessoas');
-  const novo = <Link to={`/grupos/${g.id}/novo-bolao`} className="botao botao-principal botao-pequeno"><Plus size={18} aria-hidden /> Novo bolão</Link>;
+  const novo = <Link to={`/grupos/${g.id}/novo-bolao`} className="botao botao-principal"><Plus size={18} aria-hidden /> Novo bolão</Link>;
   return (
     <>
-      <header className="bg-tinta text-white">
-        <div className="mx-auto max-w-5xl px-4 pt-3 pb-6">
-          <Link to="/" className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> Início</Link>
-          <h1 className="text-3xl [overflow-wrap:anywhere]">{g.nome}</h1>
-          {g.descricao && <p className="mt-1 max-w-prose text-lg">{g.descricao}</p>}
+      <main className="mx-auto max-w-5xl space-y-5 px-4 pt-3 pb-8">
+        <div>
+          <Link to="/" className="mb-2 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> Início</Link>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-3xl [overflow-wrap:anywhere]">{g.nome}</h1>{g.boloes.length > 0 && novo}</div>
+          {g.descricao && <p className="mt-1 max-w-prose text-lapis">{g.descricao}</p>}
         </div>
-      </header>
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6">
         <Abas rotulo="Seções do grupo" atual={atual} trocar={setAba} abas={[
           { id: 'boloes', nome: 'Bolões', conta: g.boloes.length },
           { id: 'pessoas', nome: 'Pessoas', conta: g.pessoas.length },
@@ -41,14 +39,14 @@ export function Grupo() {
         ]} />
 
         {atual === 'boloes' && (g.boloes.length
-          ? <><div className="flex justify-end">{novo}</div><div className="space-y-3">{g.boloes.map((b) => <LinhaBolao key={b.id} b={b} />)}</div></>
+          ? <div className="space-y-3">{g.boloes.map((b) => <LinhaBolao key={b.id} b={b} />)}</div>
           : <Papel><p className="mb-4">Este grupo ainda não tem bolões. Abra o primeiro e os participantes ativos já entram nele.</p>{novo}</Papel>)}
 
         {atual === 'pessoas' && (
           <Papel>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl">Pessoas do grupo</h2>
-              <button type="button" className="botao botao-principal botao-pequeno" onClick={() => { setAba('pessoas'); setIncluindo(true); }}><Plus size={18} aria-hidden /> Incluir pessoas</button>
+              <button type="button" className="botao botao-pequeno" onClick={() => { setAba('pessoas'); setIncluindo(true); }}><Plus size={18} aria-hidden /> Incluir pessoas</button>
             </div>
             {g.pessoas.length === 0 && <p className="text-lapis">Inclua a turma de uma vez: um nome por linha, com o telefone ao lado se quiser cobrar pelo WhatsApp.</p>}
             <ul className="divide-y divide-linha">
@@ -95,10 +93,10 @@ function IncluirPessoas({ grupoId, aoFechar, pronto }: { grupoId: string; aoFech
     <Dialogo titulo="Incluir pessoas" aoFechar={aoFechar}>
       <form onSubmit={enviar} className="space-y-4">
         <Campo rotulo="Uma pessoa por linha" dica="O telefone é opcional e serve para abrir a conversa no WhatsApp. Só você vê os contatos.">
-          <textarea className="campo min-h-44" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={'Carlos Lima, 43 98888-1111\nDuda Reis'} autoFocus required />
+          <textarea className="campo min-h-44" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={'Carlos Lima, 43 98888-1111\nDuda Reis'} data-foco required />
         </Campo>
         {pessoas.length > 0 && (
-          <ul className="max-h-40 overflow-y-auto rounded-lg bg-balcao p-3">
+          <ul className="max-h-40 overflow-y-auto rounded-xl bg-balcao p-3">
             {pessoas.map((p, i) => <li key={i} className="flex justify-between gap-3"><span>{p.nome}</span><span className="text-lapis">{p.telefone || 'sem telefone'}</span></li>)}
           </ul>
         )}
@@ -135,6 +133,7 @@ function EditarPessoa({ p, aoFechar, pronto }: { p: Pessoa; aoFechar: () => void
 
 function FormGrupo({ g, pronto }: { g: DadosGrupo; pronto: () => Promise<void> }) {
   const ir = useNavigate();
+  const confirmar = useConfirmar();
   const { ocupado, executar } = useAcao();
   function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -159,8 +158,8 @@ function FormGrupo({ g, pronto }: { g: DadosGrupo; pronto: () => Promise<void> }
         <Campo rotulo="Cidade do titular"><input className="campo" name="pixCidade" defaultValue={g.pixCidade} maxLength={60} /></Campo>
         <div className="flex flex-wrap justify-between gap-2 pt-2">
           <button className="botao botao-principal" disabled={ocupado}>Salvar dados</button>
-          {g.boloes.length === 0 && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => {
-            if (confirm(`Excluir o grupo ${g.nome} e os contatos dele?`)) void executar(async () => { await api('DELETE', `/api/grupos/${g.id}`); await ir('/'); }, 'Grupo excluído.');
+          {g.boloes.length === 0 && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => {
+            if (await confirmar({ titulo: 'Excluir este grupo?', texto: `${g.nome} e os contatos dele serão apagados.`, acao: 'Excluir grupo' })) void executar(async () => { await api('DELETE', `/api/grupos/${g.id}`); await ir('/'); }, 'Grupo excluído.');
           }}>Excluir grupo</button>}
         </div>
       </form>

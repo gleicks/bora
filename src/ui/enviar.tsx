@@ -7,7 +7,7 @@ import { useAcao } from './base.tsx';
 export function BotaoEnviar({ url, children, pronto, sucesso, principal }: { url: string; children: ReactNode; pronto: (r: any) => void; sucesso: string; principal?: boolean }) {
   const { ocupado, executar } = useAcao();
   return (
-    <label className={`botao relative has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#6ea0ff] ${principal ? 'botao-principal' : ''} ${ocupado ? 'opacity-55' : ''}`}>
+    <label className={`botao relative has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#4c93ef] ${principal ? 'botao-principal' : ''} ${ocupado ? 'opacity-55' : ''}`}>
       <Upload size={18} aria-hidden /> {ocupado ? 'Enviando' : children}
       <input type="file" accept="image/*,application/pdf" className="absolute inset-0 cursor-pointer opacity-0" disabled={ocupado}
         onChange={(e) => {

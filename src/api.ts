@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export class ErroApi extends Error {
   status: number;
@@ -18,6 +18,8 @@ export async function api<T = any>(metodo: string, url: string, corpo?: unknown)
     throw new ErroApi('Sem conexão com o servidor. Verifique a internet e tente de novo.', 0);
   }
   const dados = await r.json().catch(() => null);
+  // Sessão vencida no meio do uso: a área do organizador volta para o login.
+  if (r.status === 401 && url !== '/api/eu' && url !== '/api/login') window.dispatchEvent(new Event('sessao-expirada'));
   if (!r.ok) throw new ErroApi(dados?.erro ?? 'O servidor não respondeu como esperado. Tente de novo.', r.status);
   return dados as T;
 }
@@ -26,16 +28,23 @@ export async function api<T = any>(metodo: string, url: string, corpo?: unknown)
 export function useDados<T>(url: string) {
   const [dados, setDados] = useState<T | null>(null);
   const [erro, setErro] = useState<ErroApi | null>(null);
+  const atual = useRef(url);
+  atual.current = url;
   const recarregar = useCallback(async () => {
+    // Uma resposta atrasada de outro endereço não pode ocupar a tela atual.
+    const vale = () => atual.current === url;
     try {
-      setDados(await api<T>('GET', url));
+      const novos = await api<T>('GET', url);
+      if (!vale()) return;
+      setDados(novos);
       setErro(null);
     } catch (e) {
-      setErro(e as ErroApi);
+      if (vale()) setErro(e as ErroApi);
     }
   }, [url]);
   useEffect(() => {
     setDados(null);
+    setErro(null);
     void recarregar();
     const aoVoltar = () => { if (document.visibilityState === 'visible') void recarregar(); };
     document.addEventListener('visibilitychange', aoVoltar);

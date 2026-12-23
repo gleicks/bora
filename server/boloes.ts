@@ -6,7 +6,8 @@ export interface Resultado {
   dezenas2: number[] | null;
   extra: string | null;
   rateio: Rateio[];
-  fonte: 'caixa' | 'manual';
+  /** 'aberta' é a API comunitária usada quando o portal da Caixa falha. */
+  fonte: 'caixa' | 'aberta' | 'manual';
 }
 
 export const registrar = (q: Consulta, bolaoId: string, autor: string, texto: string) =>
@@ -100,9 +101,10 @@ export type BolaoCompleto = NonNullable<Awaited<ReturnType<typeof carregarBolao>
 
 /** O que qualquer pessoa com o link vê. Sem telefone, sem chave Pix, sem comprovante e sem links pessoais. */
 export function visaoPublica(b: BolaoCompleto) {
-  const { pix: _pix, grupoId: _g, id: _id, premioEstimado: _e, participacoes, ...resto } = b;
+  const { pix: _pix, grupoId: _g, id: _id, premioEstimado: _e, participacoes, historico, ...resto } = b;
   return {
     ...resto,
+    historico: historico.map((h) => ({ ...h, autor: nomePublico(h.autor) })),
     participacoes: participacoes.map((p) => ({
       nome: nomePublico(p.nome), cotas: p.cotas, pagamento: p.pagamento, premio: p.premio, premioPagoEm: p.premioPagoEm,
     })),

@@ -7,8 +7,9 @@ import { pixCopiaECola } from '../../shared/pix.ts';
 import { useDados } from '../api.ts';
 import { diaHora, plural, reais } from '../formato.ts';
 import { Carregando, Papel, Situacao, useCopiar } from '../ui/base.tsx';
-import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, encerrado } from '../ui/bolao.tsx';
+import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
+import { Marca } from '../ui/marca.tsx';
 
 type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes'>;
 type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu };
@@ -22,6 +23,7 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
   const pagos = b.participacoes.filter((p) => p.pagamento === 'pago').length;
   return (
     <>
+      <div className="border-b border-linha bg-papel"><div className="mx-auto flex min-h-14 max-w-5xl items-center px-4"><Marca /></div></div>
       <FaixaBolao b={b} topo={<span className="font-semibold">{b.grupo}</span>} />
       <main className="mx-auto grid max-w-5xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
@@ -29,7 +31,7 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
           {b.recado && <Papel><h2 className="mb-1 text-xl">Recado do organizador</h2><p className="whitespace-pre-line">{b.recado}</p></Papel>}
           <Papel>
             <h2 className="mb-4 text-xl">Jogos</h2>
-            {b.jogos.length ? <ListaJogos b={b} /> : <p className="text-lapis">Os jogos aparecem aqui assim que forem registrados.</p>}
+            {b.jogos.length ? <><Mapa b={b} /><div className="mt-6 border-t border-linha pt-5"><ListaJogos b={b} /></div></> : <p className="text-lapis">Os jogos aparecem aqui assim que forem registrados.</p>}
           </Papel>
           <Papel>
             <h2 className="mb-3 text-xl">Bilhete oficial</h2>
@@ -63,10 +65,10 @@ function MinhaParte({ b, eu, url, setDados }: { b: Pagina; eu: Eu; url: string; 
   const [qr, setQr] = useState('');
   const pagar = b.status === 'aberto' && eu.pagamento !== 'pago';
   const codigo = useMemo(() => (b.pix ? pixCopiaECola({ ...b.pix, centavos: eu.valor }) : ''), [b.pix, eu.valor]);
-  useEffect(() => { if (codigo && pagar) void QRCode.toDataURL(codigo, { margin: 1, width: 440 }).then(setQr); }, [codigo, pagar]);
+  useEffect(() => { if (codigo && pagar) QRCode.toDataURL(codigo, { margin: 1, width: 440 }).then(setQr, () => setQr('')); }, [codigo, pagar]);
   const enviar = (texto: string, principal: boolean) => <BotaoEnviar url={`${url}/comprovante`} pronto={setDados} sucesso="Comprovante enviado. O organizador vai conferir." principal={principal}>{texto}</BotaoEnviar>;
   return (
-    <Papel className="outline-3 outline-caneta">
+    <Papel className="border-2! border-caneta!">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl">{eu.nome.split(' ')[0]}, sua parte é {reais(eu.valor)}</h2>
@@ -80,7 +82,7 @@ function MinhaParte({ b, eu, url, setDados }: { b: Pagina; eu: Eu; url: string; 
       {pagar && eu.pagamento === 'em_analise' && <div className="mt-4 space-y-3"><p>Seu comprovante chegou e aguarda a conferência do organizador.</p>{enviar('Enviar outro comprovante', false)}</div>}
       {pagar && eu.pagamento === 'pendente' && (
         <>
-          {eu.motivoRecusa && <p className="mt-4 rounded-lg bg-[#fbe9e7] p-3"><strong>O organizador pediu outro comprovante:</strong> {eu.motivoRecusa}</p>}
+          {eu.motivoRecusa && <p className="nota nota-erro mt-4"><strong>O organizador pediu outro comprovante:</strong> {eu.motivoRecusa}</p>}
           <ol className="mt-5 grid gap-6 sm:grid-cols-2">
             <li>
               <h3 className="mb-2 text-lg">1. Pague até {diaHora(b.pagarAte)}</h3>

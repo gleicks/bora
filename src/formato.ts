@@ -8,6 +8,17 @@ export const dia = (d: D) => new Date(d).toLocaleDateString('pt-BR', { timeZone:
 export const diaLongo = (d: D) => new Date(d).toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
 export const diaHora = (d: D) => `${dia(d)} às ${hora(d)}`;
 
+/** Data sem horário, como "2026-12-31". */
+export const diaDe = (iso: string) => dia(`${iso}T12:00:00-03:00`);
+/** "R$ 1 bilhão", "R$ 3,5 milhões", para estimativas. */
+export function reaisCurto(c: number): string {
+  const v = c / 100;
+  const n = (x: number) => x.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  if (v >= 1e9) return `R$ ${n(v / 1e9)} ${v >= 2e9 ? 'bilhões' : 'bilhão'}`;
+  if (v >= 1e6) return `R$ ${n(v / 1e6)} ${v >= 2e6 ? 'milhões' : 'milhão'}`;
+  return reais(c);
+}
+
 /** "2026-12-31T22:00", para campos de data e hora, sempre no horário de Brasília. */
 export const paraCampo = (d: D) => new Date(d).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16).replace(' ', 'T');
 // O Brasil não adota horário de verão desde 2019.

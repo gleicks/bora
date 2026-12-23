@@ -29,6 +29,7 @@ type Id = { Params: { id: string } };
 
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
 const quando = (d: Date | string) => new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+const ORIGEM: Record<Resultado['fonte'], string> = { caixa: ', consultado na Caixa', aberta: ', consultado na API aberta Loterias Caixa', manual: ', digitado à mão' };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Banco; buscar: BuscarCaixa }) {
@@ -47,6 +48,8 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     return b;
   }
   const jaSorteou = (b: Linha) => new Date(b.sorteio_em).getTime() <= Date.now();
+  /** Texto do histórico que denuncia o que foi feito quando o resultado já podia ser conhecido. */
+  const marcaTardia = (b: Linha) => (jaSorteou(b) ? ', depois do horário do sorteio' : '');
   const exigirDatas = (c: CorpoBolao) => {
     if (new Date(c.pagarAte) > new Date(c.sorteioEm)) throw new Aviso('O prazo de pagamento precisa terminar antes do sorteio.');
   };
@@ -56,9 +59,22 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     return b;
   }
 
-  app.get<{ Params: { loteria: string } }>('/api/loterias/:loteria/proximo', {
-    schema: { params: { type: 'object', properties: { loteria: { enum: IDS_LOTERIAS } } } },
-  }, async (req) => ({ proximo: (await buscar(LOTERIAS[req.params.loteria as LoteriaId]))?.proximo ?? null }));
+  const params = { type: 'object', properties: { loteria: { enum: IDS_LOTERIAS }, concurso: { type: 'string', pattern: '^[1-9][0-9]{0,4}$' } } };
+
+  /** Último resultado de cada loteria. Quem não respondeu vem como null, sem derrubar as outras. */
+  app.get('/api/loterias', () => Promise.all(IDS_LOTERIAS.map(async (loteria) => ({ loteria, resultado: await buscar(LOTERIAS[loteria]) }))));
+
+  app.get<{ Params: { loteria: LoteriaId } }>('/api/loterias/:loteria/proximo', { schema: { params } },
+    async (req) => ({ proximo: (await buscar(LOTERIAS[req.params.loteria]))?.proximo ?? null }));
+
+  const umResultado = async (loteria: LoteriaId, concurso?: number) => {
+    const resultado = await buscar(LOTERIAS[loteria], concurso);
+    if (!resultado) throw new Aviso(concurso ? `Não encontramos o concurso ${concurso} da ${LOTERIAS[loteria].nome}. Confira o número ou tente mais tarde.` : 'As fontes de resultado não responderam. Tente de novo em instantes.', concurso ? 404 : 503);
+    return resultado;
+  };
+  app.get<{ Params: { loteria: LoteriaId } }>('/api/loterias/:loteria/resultado', { schema: { params } }, (req) => umResultado(req.params.loteria));
+  app.get<{ Params: { loteria: LoteriaId; concurso: string } }>('/api/loterias/:loteria/resultado/:concurso', { schema: { params } },
+    (req) => umResultado(req.params.loteria, Number(req.params.concurso)));
 
   app.post<{ Params: { id: string }; Body: CorpoBolao }>('/api/grupos/:id/boloes', { schema: { params: idUuid, body: camposBolao } }, async (req) => {
     const c = req.body;
@@ -89,6 +105,10 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     exigirDatas(c);
     await db.tx(async (q) => {
       const b = await travar(q, req.params.id, req.usuario.id, ['aberto']);
+      // Mudar a data para o futuro destravaria jogos e fotos já registrados.
+      if (jaSorteou(b) && (+new Date(c.sorteioEm) !== +new Date(b.sorteio_em) || c.loteria !== b.loteria || (c.concurso ?? null) !== b.concurso)) {
+        throw new Aviso('O sorteio já aconteceu. Data, loteria e concurso não podem mais mudar.', 409);
+      }
       const mudancas: string[] = [];
       if (c.titulo.trim() !== b.titulo) mudancas.push(`nome para "${c.titulo.trim()}"`);
       if (c.loteria !== b.loteria) {
@@ -105,8 +125,10 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
         mudancas.push(`cota de ${reais(b.valor_cota)} para ${reais(c.valorCota)}`);
       }
       if ((c.outrosCustos ?? 0) !== b.outros_custos) mudancas.push(`outros custos para ${reais(c.outrosCustos ?? 0)}`);
+      const recado = c.recado?.trim() ?? '';
+      if (recado !== b.recado) mudancas.push(recado ? `recado para "${recado}"` : 'recado, que foi apagado');
       await q(`UPDATE boloes SET titulo = $2, loteria = $3, concurso = $4, sorteio_em = $5, pagar_ate = $6, valor_cota = $7, outros_custos = $8, recado = $9 WHERE id = $1`,
-        [b.id, c.titulo.trim(), c.loteria, c.concurso ?? null, c.sorteioEm, c.pagarAte, c.valorCota, c.outrosCustos ?? 0, c.recado?.trim() ?? '']);
+        [b.id, c.titulo.trim(), c.loteria, c.concurso ?? null, c.sorteioEm, c.pagarAte, c.valorCota, c.outrosCustos ?? 0, recado]);
       if (mudancas.length) await registrar(q, b.id, req.usuario.nome, `Alterou ${mudancas.join('; ')}.`);
     });
     return completo(req.params.id);
@@ -115,8 +137,11 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
   app.delete<Id>('/api/boloes/:id', { schema: { params: idUuid } }, async (req) => {
     await db.tx(async (q) => {
       const b = await travar(q, req.params.id, req.usuario.id);
-      const [uso] = await q(`SELECT 1 FROM participacoes WHERE bolao_id = $1 AND pagamento <> 'pendente' LIMIT 1`, [b.id]);
-      if (uso || b.status !== 'aberto') throw new Aviso('Este bolão já tem pagamentos ou foi fechado. Cancele em vez de excluir, para o registro continuar disponível.', 409);
+      // Pagamento desfeito também conta: quem pagou precisa continuar vendo o registro.
+      const [uso] = await q(`SELECT 1 FROM participacoes WHERE bolao_id = $1 AND pagamento <> 'pendente'
+        UNION ALL SELECT 1 FROM arquivos WHERE bolao_id = $1
+        UNION ALL SELECT 1 FROM historico WHERE bolao_id = $1 AND (texto LIKE 'Confirmou o pagamento%' OR texto LIKE 'Fechou o bolão%') LIMIT 1`, [b.id]);
+      if (uso || b.status !== 'aberto') throw new Aviso('Este bolão já teve pagamentos ou foi fechado. Cancele em vez de excluir, para o registro continuar disponível.', 409);
       await q('DELETE FROM boloes WHERE id = $1', [b.id]);
     });
     return { ok: true };
@@ -175,6 +200,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
   }, async (req) => {
     await db.tx(async (q) => {
       const b = await travar(q, req.params.id, req.usuario.id, ['aberto']);
+      if (jaSorteou(b)) throw new Aviso('O sorteio já aconteceu. Ninguém mais pode entrar neste bolão.', 409);
       const pessoas = await q(`SELECT id, nome FROM pessoas WHERE grupo_id = $1 AND id = ANY($2::uuid[])
         AND id NOT IN (SELECT pessoa_id FROM participacoes WHERE bolao_id = $3)`, [b.grupo_id, req.body.pessoaIds, b.id]);
       if (!pessoas.length) throw new Aviso('Estas pessoas já estão no bolão.', 409);
@@ -199,6 +225,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     const bolaoId = await db.tx(async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, req.usuario.id, ['aberto']);
       if (p.pagamento !== 'pendente') throw new Aviso('O pagamento desta pessoa já foi enviado. Desfaça o pagamento para mudar as cotas.', 409);
+      if (jaSorteou(bolao)) throw new Aviso('O sorteio já aconteceu. As cotas não podem mais mudar.', 409);
       if (p.cotas !== req.body.cotas) {
         await q('UPDATE participacoes SET cotas = $2 WHERE id = $1', [p.id, req.body.cotas]);
         await registrar(q, bolao.id, req.usuario.nome, `Mudou ${nome} de ${p.cotas} para ${plural(req.body.cotas, 'cota', 'cotas')}.`);
@@ -230,7 +257,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       if (acao === 'confirmar') {
         if (p.pagamento === 'pago') return bolao.id;
         await q(`UPDATE participacoes SET pagamento = 'pago', pago_em = now(), motivo_recusa = '' WHERE id = $1`, [p.id]);
-        await registrar(q, bolao.id, req.usuario.nome, `Confirmou o pagamento de ${nome}, ${valor}.`);
+        await registrar(q, bolao.id, req.usuario.nome, `Confirmou o pagamento de ${nome}, ${valor}${marcaTardia(bolao)}.`);
       } else if (acao === 'recusar') {
         if (p.pagamento !== 'em_analise') throw new Aviso('Não há comprovante aguardando conferência.', 409);
         if (!motivo) throw new Aviso('Escreva o motivo, para a pessoa saber o que corrigir.');
@@ -252,7 +279,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       if (bolao.status === 'fechado' && p.pagamento !== 'pago') throw new Aviso('O bolão está fechado e esta pessoa ficou fora dele.', 409);
       await gravarArquivo(q, { bolaoId: bolao.id, participacaoId: p.id, corpo: req.body });
       if (p.pagamento === 'pendente') await q(`UPDATE participacoes SET pagamento = 'em_analise', motivo_recusa = '' WHERE id = $1`, [p.id]);
-      await registrar(q, bolao.id, req.usuario.nome, `Anexou um comprovante de ${nome}.`);
+      await registrar(q, bolao.id, req.usuario.nome, `Anexou um comprovante de ${nome}${marcaTardia(bolao)}.`);
       return bolao.id;
     });
     return completo(bolaoId);
@@ -370,15 +397,15 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     },
   }, async (req) => {
     const c = req.body;
-    const [ref] = await db.q('SELECT loteria, concurso FROM boloes WHERE id = $1', [req.params.id]);
+    const [ref] = await db.q('SELECT b.loteria, b.concurso FROM boloes b JOIN grupos g ON g.id = b.grupo_id WHERE b.id = $1 AND g.dono_id = $2', [req.params.id, req.usuario.id]);
     if (!ref) throw naoEncontrado('Bolão');
     const l = LOTERIAS[ref.loteria as LoteriaId];
     let resultado: Resultado;
     if (c.origem === 'caixa') {
       if (!ref.concurso) throw new Aviso('Este bolão não tem o número do concurso. Digite o resultado.');
       const r = await buscar(l, ref.concurso);
-      if (!r) throw new Aviso(`O resultado do concurso ${ref.concurso} ainda não está disponível no site da Caixa. Tente mais tarde ou digite os números.`, 503);
-      resultado = { dezenas: r.dezenas, dezenas2: r.dezenas2, extra: r.extra, rateio: r.rateio, fonte: 'caixa' };
+      if (!r) throw new Aviso(`O resultado do concurso ${ref.concurso} ainda não está disponível. Tente mais tarde ou digite os números.`, 503);
+      resultado = { dezenas: r.dezenas, dezenas2: r.dezenas2, extra: r.extra, rateio: r.rateio, fonte: r.fonte };
     } else {
       resultado = {
         dezenas: validar(() => validarSorteio(l, c.dezenas ?? [])),
@@ -395,7 +422,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       }
       await q(`UPDATE boloes SET status = 'apurado', resultado = $2 WHERE id = $1`, [b.id, JSON.stringify(resultado)]);
       const numeros = [resultado.dezenas, resultado.dezenas2].filter(Boolean).map((d) => d!.join(' ')).join(' e ');
-      await registrar(q, b.id, req.usuario.nome, `${b.resultado ? 'Corrigiu' : 'Registrou'} o resultado: ${numeros}${resultado.fonte === 'caixa' ? ', consultado na Caixa' : ', digitado à mão'}.`);
+      await registrar(q, b.id, req.usuario.nome, `${b.resultado ? 'Corrigiu' : 'Registrou'} o resultado: ${numeros}${ORIGEM[resultado.fonte]}.`);
     });
     return completo(req.params.id);
   });

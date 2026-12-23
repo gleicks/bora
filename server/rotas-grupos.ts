@@ -31,7 +31,8 @@ function nomeLimpo(nome: string): string {
 
 /** Guarda só dígitos, com o 55 do Brasil, no formato que o WhatsApp usa. */
 export function telefoneLimpo(t = ''): string {
-  const d = t.replace(/\D/g, '');
+  // O zero da discagem interurbana (043...) não faz parte do número.
+  const d = t.replace(/\D/g, '').replace(/^0+/, '');
   if (!d) return '';
   if (d.length === 10 || d.length === 11) return `55${d}`;
   if (d.length >= 12 && d.length <= 15) return d;

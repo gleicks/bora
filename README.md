@@ -11,6 +11,8 @@ Sistema para organizar bolões de loteria entre amigos: contatos, cotas, Pix, co
 5. Ao fechar o bolão, jogos, cotas e pagamentos travam.
 6. Depois do sorteio, o sistema confere os acertos e divide o prêmio entre as cotas pagas.
 
+A tela **Resultados** mostra o último concurso das nove loterias, com a premiação e a busca por concurso.
+
 | Link | Quem recebe | O que mostra |
 | --- | --- | --- |
 | `/b/...` | O grupo todo | Jogos, bilhete, contas, quem pagou e histórico |
@@ -23,9 +25,18 @@ Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono
 - Toda alteração em cotas, pagamentos, jogos, datas e resultado entra em um histórico que todos veem.
 - Bolão fechado só reabre antes do sorteio, com motivo registrado.
 - Jogo ou foto incluídos depois do horário do sorteio ficam marcados e não podem ser removidos.
+- Depois do sorteio, data, loteria, concurso, participantes e cotas não mudam mais. Pagamentos confirmados nessa hora ficam marcados.
+- Bolão que já teve pagamento não pode ser excluído, só cancelado.
 - Só cotas pagas entram na divisão. Os centavos que não dividem por igual aparecem na tela.
 
 O sistema não movimenta dinheiro nem faz apostas. O Pix cai direto na conta do organizador.
+
+## De onde vêm os resultados
+
+1. Portal de Loterias da Caixa, a fonte principal.
+2. [Loterias API](https://github.com/guto-alves/loterias-api), comunitária e de código aberto, só quando a Caixa não responde.
+
+As respostas ficam guardadas por 10 minutos, e a tela e o histórico dizem qual fonte foi usada. Se as duas falharem, o resultado pode ser digitado. Os trevos de cada loteria são desenhos próprios, em `src/ui/marca.tsx`, e não os logotipos oficiais da Caixa.
 
 ## Ver a demonstração
 
@@ -50,7 +61,7 @@ O terminal mostra o endereço, a conta de demonstração e os links.
 3. No Nginx Proxy Manager, encaminhe o domínio para `cota-certa`, porta `3000`, com certificado e HTTPS forçado. O login exige HTTPS. Em Advanced, use `client_max_body_size 8m;`.
 4. Confira `https://SEU-DOMINIO/api/saude`, entre com a conta criada e troque a senha em **Sua conta**. Depois apague `ADMIN_PASSWORD` das variáveis.
 
-5. Teste a consulta à Caixa a partir do servidor. Se aparecer `SEM RESPOSTA`, o resultado pode ser digitado na tela:
+5. Teste a consulta de resultados a partir do servidor. Se aparecer `SEM RESPOSTA`, o resultado pode ser digitado na tela:
 
    ```sh
    docker exec cota-certa-app-1 node server/conferir-caixa.ts

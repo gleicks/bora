@@ -80,6 +80,11 @@ test('um organizador não vê nem altera dados de outro', async () => {
   await recusa(404, /não encontrado/, 'GET', `/api/arquivos/${arquivo}`, undefined, bia);
 });
 
+test('resultado de bolão alheio responde 404 antes de qualquer consulta', async () => {
+  const { b } = await novoBolao({ concurso: null });
+  await recusa(404, /não encontrado/, 'POST', `/api/boloes/${b.id}/resultado`, { origem: 'caixa' }, bia);
+});
+
 test('pessoa de outro grupo não entra no bolão', async () => {
   const { b } = await novoBolao();
   const outro = await novoBolao();
@@ -153,7 +158,7 @@ test('ciclo completo: fechar congela, apurar divide só entre quem pagou', async
   naCaixa = null;
   await recusa(503, /ainda não está disponível/, 'POST', `/api/boloes/${b.id}/resultado`, { origem: 'caixa' });
   naCaixa = {
-    concurso: 3100, dezenas: [1, 2, 3, 4, 5, 6], dezenas2: null, extra: null, proximo: null,
+    concurso: 3100, dezenas: [1, 2, 3, 4, 5, 6], dezenas2: null, extra: null, proximo: null, faixas: [], data: '2027-01-01', local: '', acumulou: false, fonte: 'caixa',
     rateio: [{ sorteio: 1, acertos: 6, valor: 1_000_000 }, { sorteio: 1, acertos: 5, valor: 10_000 }, { sorteio: 1, acertos: 4, valor: 100 }],
   };
   x = await ok('POST', `/api/boloes/${b.id}/resultado`, { origem: 'caixa' });
@@ -201,4 +206,64 @@ test('muitas tentativas de senha são bloqueadas', async () => {
   let ultimo = 0;
   for (let i = 0; i < 12; i++) ultimo = (await chamar('POST', '/api/login', { email: 'ana@exemplo.com', senha: 'x' }, '')).status;
   assert.equal(ultimo, 429);
+});
+
+// Revisão de dezembro de 2026
+
+const camposDe = (b: any) => ({ titulo: b.titulo, loteria: b.loteria, concurso: b.concurso, sorteioEm: b.sorteioEm, pagarAte: b.pagarAte, valorCota: b.valorCota, recado: b.recado });
+
+test('depois do sorteio, data, loteria e concurso não mudam mais', async () => {
+  const { b } = await novoBolao();
+  await sortear(b.id);
+  const agora = await ok('GET', `/api/boloes/${b.id}`);
+  await recusa(409, /sorteio já aconteceu/, 'PUT', `/api/boloes/${b.id}`, { ...camposDe(agora), sorteioEm: daqui(48) });
+  await recusa(409, /sorteio já aconteceu/, 'PUT', `/api/boloes/${b.id}`, { ...camposDe(agora), concurso: 3101 });
+  await recusa(409, /sorteio já aconteceu/, 'PUT', `/api/boloes/${b.id}`, { ...camposDe(agora), loteria: 'quina' });
+  assert.equal((await ok('PUT', `/api/boloes/${b.id}`, { ...camposDe(agora), titulo: 'Outro nome' })).titulo, 'Outro nome');
+});
+
+test('depois do sorteio ninguém entra nem muda de cotas, e pagamentos ficam marcados', async () => {
+  const { grupo, b } = await novoBolao();
+  const [carlos, duda] = b.participacoes;
+  await ok('POST', `/api/grupos/${grupo}/pessoas`, { pessoas: [{ nome: 'Novato Tardio' }] });
+  const novato = (await ok('GET', `/api/grupos/${grupo}`)).pessoas.find((p: any) => p.nome === 'Novato Tardio');
+  await sortear(b.id);
+  await recusa(409, /sorteio já aconteceu/, 'POST', `/api/boloes/${b.id}/participacoes`, { pessoaIds: [novato.id], cotas: 1 });
+  await recusa(409, /sorteio já aconteceu/, 'PUT', `/api/participacoes/${carlos.id}`, { cotas: 9 });
+  const x = await ok('POST', `/api/participacoes/${carlos.id}/pagamento`, { acao: 'confirmar' });
+  assert.match(x.historico[0].texto, /depois do horário do sorteio/);
+  await ok('POST', `/api/publico/participacao/${duda.token}/comprovante`, PNG, '', 'image/png');
+  assert.match((await ok('GET', `/api/boloes/${b.id}`)).historico[0].texto, /depois do horário do sorteio/);
+});
+
+test('bolão que já teve pagamento não some, mesmo com o pagamento desfeito', async () => {
+  const { b } = await novoBolao();
+  const p = b.participacoes[0];
+  await ok('POST', `/api/participacoes/${p.id}/pagamento`, { acao: 'confirmar' });
+  await ok('POST', `/api/participacoes/${p.id}/pagamento`, { acao: 'desfazer' });
+  await recusa(409, /Cancele/, 'DELETE', `/api/boloes/${b.id}`);
+  const limpo = await novoBolao();
+  await ok('DELETE', `/api/boloes/${limpo.b.id}`);
+});
+
+test('mudança no recado entra no histórico', async () => {
+  const { b } = await novoBolao();
+  const x = await ok('PUT', `/api/boloes/${b.id}`, { ...camposDe(b), recado: 'Prêmio pequeno fica no caixa.' });
+  assert.match(x.historico[0].texto, /recado/);
+});
+
+test('link público esconde o sobrenome do organizador', async () => {
+  await db.q(`UPDATE usuarios SET nome = 'Ana Sobrenomesecreto' WHERE email = 'ana@exemplo.com'`);
+  const { b } = await novoBolao();
+  const texto = JSON.stringify(await ok('GET', `/api/publico/bolao/${b.token}`, undefined, ''));
+  assert.ok(!texto.includes('Sobrenomesecreto'));
+});
+
+test('resultados exigem login e aceitam só loterias e concursos válidos', async () => {
+  await recusa(401, /Entre/, 'GET', '/api/loterias', undefined, '');
+  naCaixa = null;
+  assert.equal((await ok('GET', '/api/loterias')).length, 9);
+  await recusa(503, /não responderam/, 'GET', '/api/loterias/megasena/resultado');
+  await recusa(404, /3100/, 'GET', '/api/loterias/megasena/resultado/3100');
+  for (const url of ['/api/loterias/outra/resultado', '/api/loterias/megasena/resultado/0', '/api/loterias/megasena/resultado/1abc']) assert.equal((await chamar('GET', url)).status, 400);
 });

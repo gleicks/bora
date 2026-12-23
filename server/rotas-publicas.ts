@@ -52,7 +52,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
       const [ref] = await q('SELECT id, bolao_id FROM participacoes WHERE token = $1', [req.params.token]);
       if (!ref) throw naoEncontrado('Participante');
       // Mesma ordem de travas das rotas do organizador: primeiro o bolão.
-      const [b] = await q('SELECT status FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]);
+      const [b] = await q('SELECT status, sorteio_em <= now() AS sorteou FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]);
       const [p] = await q(`SELECT pa.pagamento, pe.nome, (SELECT count(*) FROM arquivos a WHERE a.participacao_id = pa.id) AS enviados
         FROM participacoes pa JOIN pessoas pe ON pe.id = pa.pessoa_id WHERE pa.id = $1`, [ref.id]);
       if (!b || !p) throw naoEncontrado('Participante');
@@ -61,7 +61,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
       if (p.enviados >= MAX_COMPROVANTES) throw new Aviso(`Você já enviou ${MAX_COMPROVANTES} comprovantes. Fale com o organizador.`, 409);
       await gravarArquivo(q, { bolaoId: ref.bolao_id, participacaoId: ref.id, corpo: req.body });
       await q(`UPDATE participacoes SET pagamento = 'em_analise', motivo_recusa = '' WHERE id = $1`, [ref.id]);
-      await registrar(q, ref.bolao_id, nomePublico(p.nome), 'Enviou o comprovante de pagamento.');
+      await registrar(q, ref.bolao_id, nomePublico(p.nome), `Enviou o comprovante de pagamento${b.sorteou ? ', depois do horário do sorteio' : ''}.`);
     });
     return pagina(req.params.token);
   });

@@ -7,7 +7,7 @@ import estaticos from '@fastify/static';
 import Fastify from 'fastify';
 import { LIMITE_ARQUIVO, TIPOS_ARQUIVO } from './arquivos.ts';
 import { rotasAuth } from './auth.ts';
-import { buscarNaCaixa, type BuscarCaixa } from './caixa.ts';
+import { buscarResultado, comMemoria, type BuscarCaixa } from './caixa.ts';
 import type { Banco } from './db.ts';
 import { rotasBoloes } from './rotas-boloes.ts';
 import { rotasGrupos } from './rotas-grupos.ts';
@@ -23,7 +23,7 @@ export interface Opcoes {
   log?: boolean;
 }
 
-export async function criarApp({ db, seguro = false, proxies = 0, buscar = buscarNaCaixa, log = false }: Opcoes) {
+export async function criarApp({ db, seguro = false, proxies = 0, buscar = comMemoria(buscarResultado), log = false }: Opcoes) {
   const app = Fastify({
     logger: log ? { level: 'warn' } : false,
     // Só acredita no IP informado pelos proxies que realmente existem.
