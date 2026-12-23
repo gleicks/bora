@@ -1,6 +1,6 @@
 # BORA: projeto
 
-Situação: **aguardando aprovação**. Nenhum módulo novo foi programado.
+Situação: **aprovado em 23/12/2026**. A chave Pix de doação será informada depois.
 
 Marcação usada: **[Decidido]** veio do dono do projeto. **[Proposta]** é escolha de quem escreveu, aberta a correção.
 
@@ -151,7 +151,7 @@ Texto proposto para o rodapé e a página de regras:
 - Baixar os próprios dados, excluir a conta e excluir a turma. Ao excluir a conta, o nome vira "Pessoa removida" nos registros que outros ainda usam.
 - Quem não tem conta pode pedir remoção por um contato na página.
 - Comprovantes apagados 12 meses após o fim do evento, no público.
-- Limites iniciais: 5 turmas por conta, 100 pessoas e 200 MB por turma, com proteção contra cadastro em massa.
+- Limites iniciais: 5 turmas por conta e 50 pessoas por turma **[Decidido]**, 200 MB por turma, com proteção contra cadastro em massa.
 - Página para denunciar abuso, e ferramenta do dono para suspender contas sem ler o conteúdo das turmas.
 
 **Revisão jurídica antes de abrir.** Termos e privacidade serão modelos, não parecer jurídico. Pontos a revisar: LGPD, dados de menores, restrições alimentares (podem revelar saúde ou religião) e Bolões em um site aberto. Até lá, sugiro o público com o módulo Bolões **desligado**.
