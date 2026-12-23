@@ -1,4 +1,5 @@
 import { Check, Clock, Minus, X } from 'lucide-react';
+import { TIPOS_PIX } from '../../shared/pix.ts';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 // Avisos
@@ -116,6 +117,37 @@ export function Campo({ rotulo, dica, children }: { rotulo: string; dica?: React
       {children}
       {dica && <span className="mt-1 block text-[0.9375rem] text-lapis">{dica}</span>}
     </label>
+  );
+}
+
+export interface DadosPix { pixTipo: string; pixChave: string; pixTitular: string; pixCidade: string }
+export function CamposPix({ pix }: { pix?: DadosPix | null }) {
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-[11rem_1fr]">
+        <Campo rotulo="Tipo de chave">
+          <select className="campo" name="pixTipo" defaultValue={pix?.pixTipo ?? ''}><option value="">Sem Pix</option>{TIPOS_PIX.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}</select>
+        </Campo>
+        <Campo rotulo="Chave"><input className="campo" name="pixChave" defaultValue={pix?.pixChave} maxLength={100} /></Campo>
+      </div>
+      <Campo rotulo="Titular da conta" dica="Como aparece no banco, para os amigos conferirem antes de pagar."><input className="campo" name="pixTitular" defaultValue={pix?.pixTitular} maxLength={80} /></Campo>
+      <Campo rotulo="Cidade do titular"><input className="campo" name="pixCidade" defaultValue={pix?.pixCidade} maxLength={60} /></Campo>
+    </>
+  );
+}
+
+/** Link secreto recém-criado. Só aparece aqui, porque o servidor guarda apenas a conferência dele. */
+export function LinkPronto({ titulo, texto, link, mensagem, aoFechar }: { titulo: string; texto: string; link: string; mensagem: string; aoFechar: () => void }) {
+  const copiar = useCopiar();
+  return (
+    <Dialogo titulo={titulo} aoFechar={aoFechar}>
+      <p className="mb-4">{texto}</p>
+      <Campo rotulo="Link"><input className="campo" readOnly value={link} onFocus={(e) => e.target.select()} /></Campo>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <a className="botao botao-principal" href={`https://wa.me/?text=${encodeURIComponent(`${mensagem}\n${link}`)}`} target="_blank" rel="noreferrer">Enviar pelo WhatsApp</a>
+        <button type="button" className="botao" onClick={() => void copiar(link, 'Link copiado.')}>Copiar link</button>
+      </div>
+    </Dialogo>
   );
 }
 

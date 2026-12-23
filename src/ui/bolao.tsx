@@ -36,7 +36,7 @@ export function FaixaBolao({ b, topo, acoes }: { b: B; topo: ReactNode; acoes?: 
   );
 }
 
-/** Volante com todos os jogos do grupo somados. */
+/** Volante com todos os jogos da turma somados. */
 export function Mapa({ b }: { b: B }) {
   const r = b.resultado;
   return <MapaVolante l={LOTERIAS[b.loteria]} jogos={b.jogos.map((j) => j.dezenas)} sorteados={r ? [r.dezenas, ...(r.dezenas2 ? [r.dezenas2] : [])] : []} />;

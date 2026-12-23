@@ -1,30 +1,46 @@
-import { StrictMode } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import './estilo.css';
 import { Area } from './paginas/Area.tsx';
 import { Bolao } from './paginas/Bolao.tsx';
+import { Boloes } from './paginas/Boloes.tsx';
+import { Conta } from './paginas/Conta.tsx';
+import { Convite, NovaSenha } from './paginas/Convite.tsx';
 import { FormBolao } from './paginas/FormBolao.tsx';
-import { Grupo } from './paginas/Grupo.tsx';
-import { Painel } from './paginas/Painel.tsx';
+import { Inicio } from './paginas/Inicio.tsx';
 import { PaginaPublica } from './paginas/Publica.tsx';
 import { Resultado, Resultados } from './paginas/Resultados.tsx';
+import { Turma } from './paginas/Turma.tsx';
 import { Carregando, ProvedorAviso, ProvedorConfirmar } from './ui/base.tsx';
+
+/** Página nova começa no topo. Ao voltar, o navegador cuida da posição. */
+function AoTopo() {
+  const { pathname } = useLocation();
+  const tipo = useNavigationType();
+  useLayoutEffect(() => { if (tipo !== 'POP') window.scrollTo(0, 0); }, [pathname, tipo]);
+  return null;
+}
 
 createRoot(document.getElementById('raiz')!).render(
   <StrictMode>
     <ProvedorAviso>
     <ProvedorConfirmar>
       <BrowserRouter>
+        <AoTopo />
         <Routes>
           <Route path="/b/:token" element={<PaginaPublica />} />
           <Route path="/p/:token" element={<PaginaPublica pessoal />} />
+          <Route path="/convite/:token" element={<Convite />} />
+          <Route path="/senha/:token" element={<NovaSenha />} />
           <Route element={<Area />}>
-            <Route path="/" element={<Painel />} />
+            <Route path="/" element={<Inicio />} />
+            <Route path="/boloes" element={<Boloes />} />
+            <Route path="/conta" element={<Conta />} />
             <Route path="/resultados" element={<Resultados />} />
             <Route path="/resultados/:loteria/:concurso?" element={<Resultado />} />
-            <Route path="/grupos/:id" element={<Grupo />} />
-            <Route path="/grupos/:grupoId/novo-bolao" element={<FormBolao />} />
+            <Route path="/turmas/:id" element={<Turma />} />
+            <Route path="/turmas/:turmaId/novo-bolao" element={<FormBolao />} />
             <Route path="/boloes/:id" element={<Bolao />} />
             <Route path="/boloes/:id/editar" element={<FormBolao />} />
           </Route>

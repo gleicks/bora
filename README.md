@@ -1,10 +1,25 @@
-# Cota Certa
+# BORA
 
-Sistema para organizar bolões de loteria entre amigos: contatos, cotas, Pix, comprovantes, jogos, bilhete oficial, resultado e divisão do prêmio.
+Sistema para amigos e famílias organizarem os eventos do ano. Hoje tem o módulo **Bolões**. Churrasco, almoço, amigo secreto, aniversário e RPG estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
 
-## Como funciona
+## Turmas e contas
 
-1. O organizador cria um grupo, cola a lista de pessoas e cadastra a chave Pix.
+Uma **turma** reúne pessoas e eventos. A mesma conta pode estar em várias.
+
+| Quem | O que pode |
+| --- | --- |
+| Dono do servidor | Criar turmas e gerar link para quem esqueceu a senha |
+| Administrador da turma | Convidar, ver contatos, cadastrar o Pix e gerir todos os eventos |
+| Membro com conta | Ver a agenda, criar eventos e gerir os que criou |
+| Pessoa sem conta | Participar, pagar e enviar comprovante pelo link pessoal |
+
+O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um contato vale uma vez e mantém o histórico da pessoa.
+
+**Separação dos dados.** Toda rota de turma passa por `server/acesso.ts`, que confere a conta e o papel. Depois, a consulta roda em uma transação em que o próprio PostgreSQL esconde as outras turmas. `tests/contas.test.ts` tenta cada rota com uma conta de fora e falha se surgir uma rota sem classificação.
+
+## Como funciona um bolão
+
+1. Quem administra cria a turma, cola a lista de pessoas e cadastra a chave Pix. Um bolão pode ter uma chave própria.
 2. Abre um bolão com loteria, data, prazo e valor da cota.
 3. Cada pessoa recebe um link próprio, com o código Pix no valor certo e o envio do comprovante. Não precisa de senha.
 4. O organizador confere os comprovantes, registra os jogos e publica a foto do bilhete.
@@ -15,10 +30,10 @@ A tela **Resultados** mostra o último concurso das nove loterias, com a premia�
 
 | Link | Quem recebe | O que mostra |
 | --- | --- | --- |
-| `/b/...` | O grupo todo | Jogos, bilhete, contas, quem pagou e histórico |
+| `/b/...` | A turma toda | Jogos, bilhete, contas, quem pagou e histórico |
 | `/p/...` | Uma pessoa | O mesmo, mais o Pix e o comprovante dela |
 
-Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono. Telefones, sobrenomes, chave Pix e comprovantes não aparecem no link do grupo.
+Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono. Telefones, sobrenomes, chave Pix e comprovantes não aparecem no link da turma.
 
 ## Regras de transparência
 
@@ -27,9 +42,10 @@ Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono
 - Jogo ou foto incluídos depois do horário do sorteio ficam marcados e não podem ser removidos.
 - Depois do sorteio, data, loteria, concurso, participantes e cotas não mudam mais. Pagamentos confirmados nessa hora ficam marcados.
 - Bolão que já teve pagamento não pode ser excluído, só cancelado.
+- Trocar a chave Pix da turma ou do bolão aparece no histórico, sem mostrar a chave.
 - Só cotas pagas entram na divisão. Os centavos que não dividem por igual aparecem na tela.
 
-O sistema não movimenta dinheiro nem faz apostas. O Pix cai direto na conta do organizador.
+O sistema não movimenta dinheiro nem faz apostas. O Pix cai direto na conta de quem organiza.
 
 ## De onde vêm os resultados
 
@@ -47,27 +63,40 @@ npm ci
 npm run demo
 ```
 
-O terminal mostra o endereço, a conta de demonstração e os links.
+O terminal mostra o endereço, as duas contas de demonstração e os links.
 
 ## Instalar no servidor (Portainer e Nginx Proxy Manager)
 
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag cota-certa:1.0.0 .
+   docker build --tag bora:2.0.0 .
    ```
 
-2. No Portainer, crie a stack `cota-certa` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
-3. No Nginx Proxy Manager, encaminhe o domínio para `cota-certa`, porta `3000`, com certificado e HTTPS forçado. O login exige HTTPS. Em Advanced, use `client_max_body_size 8m;`.
-4. Confira `https://SEU-DOMINIO/api/saude`, entre com a conta criada e troque a senha em **Sua conta**. Depois apague `ADMIN_PASSWORD` das variáveis.
+2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
+3. No Nginx Proxy Manager, encaminhe o domínio para `bora`, porta `3000`, com certificado e HTTPS forçado. O login exige HTTPS. Em Advanced, use `client_max_body_size 8m;`.
+4. Confira `https://SEU-DOMINIO/api/saude`, entre com a conta criada e troque a senha em **Conta**. Depois apague `ADMIN_PASSWORD` das variáveis.
 
 5. Teste a consulta de resultados a partir do servidor. Se aparecer `SEM RESPOSTA`, o resultado pode ser digitado na tela:
 
    ```sh
-   docker exec cota-certa-app-1 node server/conferir-caixa.ts
+   docker exec bora-app-1 node server/conferir-caixa.ts
    ```
 
 Se houver outro proxy antes do Nginx, como um túnel da Cloudflare, defina `PROXIES=2`. Isso mantém correto o limite de tentativas de senha por endereço.
+
+### Mais de uma instalação
+
+Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domínio próprios. Dê a cada uma um `APELIDO` diferente, que é o nome usado no Nginx Proxy Manager. Nada é compartilhado entre elas.
+
+`MODO=privado` é o único que funciona por enquanto. O `publico` depende da confirmação de e-mail e das regras do site, e o servidor recusa iniciar com ele.
+
+### Atualizar a partir do Cota Certa
+
+1. Faça um backup.
+2. Mantenha o nome da stack antiga, porque o volume com os dados leva esse nome.
+3. No `.env`, use `BANCO_NOME=cota_certa`, `BANCO_USUARIO=cota_certa` e `APELIDO=cota-certa`.
+4. Atualize a stack. Na primeira partida, cada grupo vira uma turma, e a primeira conta vira a do dono do servidor. Os links já enviados continuam valendo.
 
 ## Backup
 
@@ -75,14 +104,17 @@ Comprovantes e fotos ficam no banco, então um arquivo leva tudo:
 
 ```sh
 umask 077
-docker exec cota-certa-db-1 pg_dump -U cota_certa -Fc cota_certa > "cota-certa-$(date +%F).dump"
+docker exec bora-db-1 pg_dump -U bora -Fc bora > "bora-$(date +%F).dump"
 ```
 
-Para restaurar em um banco vazio:
+Para restaurar em um servidor novo, crie antes o papel que isola as turmas:
 
 ```sh
-docker exec -i cota-certa-db-1 pg_restore -U cota_certa -d cota_certa --clean --if-exists < cota-certa-AAAA-MM-DD.dump
+docker exec bora-db-1 psql -U bora -d bora -c 'CREATE ROLE bora_app NOLOGIN'
+docker exec -i bora-db-1 pg_restore -U bora -d bora --clean --if-exists < bora-AAAA-MM-DD.dump
 ```
+
+Se o app já iniciou nesse servidor, o papel existe e o primeiro comando avisa isso.
 
 ## Desenvolvimento
 

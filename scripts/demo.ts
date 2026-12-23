@@ -6,31 +6,38 @@ import { bancoEmbutido } from './pglite.ts';
 /** Demonstração com dados fictícios em memória. Tudo some ao encerrar. */
 const db = bancoEmbutido();
 await migrar(db);
-const conta = { nome: 'Organizador', email: 'demo@cotacerta.local', senha: 'demonstracao' };
+const conta = { nome: 'Marina Alves', email: 'demo@bora.local', senha: 'demonstracao' };
 await criarPrimeiroUsuario(db, conta);
 const app = await criarApp({ db });
 
 const login = await app.inject({ method: 'POST', url: '/api/login', payload: { email: conta.email, senha: conta.senha } });
 const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-async function api(method: 'GET' | 'POST' | 'PUT', url: string, payload?: any, tipo?: string): Promise<any> {
-  const r = await app.inject({ method, url, headers: { cookie, ...(tipo ? { 'content-type': tipo } : {}) }, payload });
+async function api(method: 'GET' | 'POST' | 'PUT', url: string, payload?: any, tipo?: string, conta = cookie): Promise<any> {
+  const r = await app.inject({ method, url, headers: { cookie: conta, ...(tipo ? { 'content-type': tipo } : {}) }, payload });
   if (r.statusCode !== 200) throw new Error(`${method} ${url}: ${r.body}`);
   return r.json();
 }
 const emHoras = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
 const IMAGEM = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-const { id: grupo } = await api('POST', '/api/grupos', {
+const { id: turma } = await api('POST', '/api/turmas', {
   nome: 'Turma do Fim de Ano', descricao: 'Nossos bolões das datas comemorativas.',
   pixTipo: 'aleatoria', pixChave: '123e4567-e12b-12d1-a456-426655440000', pixTitular: 'Conta de Exemplo', pixCidade: 'Cambé',
 });
-await api('POST', `/api/grupos/${grupo}/pessoas`, {
+await api('POST', `/api/turmas/${turma}/pessoas`, {
   pessoas: ['Ana Prado', 'Bruno Teles', 'Carla Nunes', 'Diego Rocha', 'Elisa Moura', 'Fábio Lins', 'Gabi Torres', 'Heitor Dias'].map((nome, i) => ({ nome, telefone: i < 6 ? `43 90000-000${i}` : '' })),
 });
 
+// Uma segunda conta, para experimentar o lado de quem foi convidado.
+const { pessoas } = await api('GET', `/api/turmas/${turma}`);
+const amiga = { nome: 'Gabi Torres', email: 'gabi@bora.local', senha: 'demonstracao' };
+const convite = await api('POST', `/api/turmas/${turma}/convites`, { pessoaId: pessoas.find((p: any) => p.nome === amiga.nome).id });
+const entrada = await app.inject({ method: 'POST', url: `/api/publico/convite/${convite.token}/conta`, payload: amiga });
+const cookieAmiga = String(entrada.headers['set-cookie']).split(';')[0]!;
+
 const antesDaVirada = Date.now() < Date.parse('2026-12-30T00:00:00-03:00');
 const datas = antesDaVirada ? { sorteioEm: '2027-01-01T11:00:00-03:00', pagarAte: '2026-12-30T20:00:00-03:00' } : { sorteioEm: emHoras(212), pagarAte: emHoras(172) };
-const virada = await api('POST', `/api/grupos/${grupo}/boloes`, {
+const virada = await api('POST', `/api/turmas/${turma}/boloes`, {
   titulo: 'Mega da Virada', loteria: 'megasena', concurso: 3100, ...datas, valorCota: 5000, incluirTodos: true,
   recado: 'Saldo e prêmios abaixo de R$ 50 ficam no caixa do próximo bolão.',
 });
@@ -42,7 +49,7 @@ await api('POST', `/api/boloes/${virada.id}/jogos`, { jogos: [
   { dezenas: [4, 11, 23, 35, 42, 56, 58] }, { dezenas: [5, 10, 23, 33, 41, 53] }, { dezenas: [7, 14, 23, 35, 44, 60] }, { dezenas: [4, 10, 17, 27, 37, 53] }, { dezenas: [1, 11, 23, 30, 42, 59] },
 ] });
 
-const loto = await api('POST', `/api/grupos/${grupo}/boloes`, {
+const loto = await api('POST', `/api/turmas/${turma}/boloes`, {
   titulo: 'Lotofácil da Independência', loteria: 'lotofacil', sorteioEm: emHoras(24), pagarAte: emHoras(12), valorCota: 2000, incluirTodos: true,
 });
 b = await api('GET', `/api/boloes/${loto.id}`);
@@ -56,6 +63,12 @@ await api('POST', `/api/boloes/${loto.id}/resultado`, { origem: 'manual', dezena
 b = await api('POST', `/api/boloes/${loto.id}/premio`, { premio: 6000 });
 await api('POST', `/api/participacoes/${b.participacoes[0].id}/premio`, { pago: true });
 
+await api('POST', `/api/turmas/${turma}/boloes`, {
+  titulo: 'Quina da firma', loteria: 'quina', sorteioEm: emHoras(76), pagarAte: emHoras(52), valorCota: 1000, incluirTodos: true,
+  pixTipo: 'email', pixChave: 'gabi@bora.local', pixTitular: 'Gabi de Exemplo', pixCidade: 'Cambé',
+}, undefined, cookieAmiga);
+const aberto = await api('POST', `/api/turmas/${turma}/convites`, {});
+
 b = await api('GET', `/api/boloes/${virada.id}`);
 const porta = Number(process.env.PORT ?? 3000);
 await app.listen({ host: '127.0.0.1', port: porta });
@@ -63,8 +76,10 @@ const base = `http://localhost:${porta}`;
 console.log(`
 Demonstração no ar, com dados fictícios que somem ao encerrar (Ctrl+C).
 
-  Organizador      ${base}
+  Dono do servidor ${base}
                    ${conta.email} / ${conta.senha}
-  Link do grupo    ${base}/b/${b.token}
-  Link de um amigo ${base}/p/${b.participacoes[5].token}
+  Conta convidada  ${amiga.email} / ${amiga.senha}
+  Convite aberto   ${base}/convite/${aberto.token}
+  Link da turma    ${base}/b/${b.token}
+  Link de um amigo ${base}/p/${b.participacoes.find((p: any) => p.nome === 'Fábio Lins').token}
 `);

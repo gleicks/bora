@@ -20,7 +20,7 @@ export function MapaVolante({ l, jogos, sorteados }: { l: Loteria; jogos: number
   const apostados = casas.filter((c) => c.usos).length;
   return (
     <figure>
-      <div role="img" aria-label={`Volante da ${l.nome} com ${apostados} números apostados pelo grupo`}
+      <div role="img" aria-label={`Volante da ${l.nome} com ${apostados} números apostados pela turma`}
         className={`grid gap-1 ${larguraDe(l)}`} style={{ gridTemplateColumns: `repeat(${colunasDe(l)}, minmax(0, 1fr))` }}>
         {casas.map((c) => {
           // Antes do sorteio, a força conta os jogos. Depois, separa os acertos do resto.

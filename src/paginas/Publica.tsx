@@ -1,7 +1,7 @@
-import { Copy } from 'lucide-react';
+import { ArrowLeft, Copy } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import type { BolaoCompleto, BolaoPublico } from '../../server/boloes.ts';
 import { pixCopiaECola } from '../../shared/pix.ts';
 import { useDados } from '../api.ts';
@@ -16,15 +16,22 @@ type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu };
 
 export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
   const { token } = useParams();
+  // Quem abriu pela agenda ganha o caminho de volta.
+  const veioDoApp = Boolean(useLocation().state?.app);
   const url = `/api/publico/${pessoal ? 'participacao' : 'bolao'}/${token}`;
   const { dados: b, setDados, erro, recarregar } = useDados<Pagina>(url);
-  useEffect(() => { if (b) document.title = b.titulo; }, [b]);
+  useEffect(() => {
+    if (b) document.title = b.titulo;
+    return () => { document.title = 'BORA'; };
+  }, [b]);
   if (!b) return <Carregando erro={erro?.status === 404 || erro?.status === 400 ? new Error('Este link não vale mais ou foi copiado pela metade. Peça outro ao organizador.') : erro} tentar={recarregar} />;
   const pagos = b.participacoes.filter((p) => p.pagamento === 'pago').length;
   return (
     <>
       <div className="border-b border-linha bg-papel"><div className="mx-auto flex min-h-14 max-w-5xl items-center px-4"><Marca /></div></div>
-      <FaixaBolao b={b} topo={<span className="font-semibold">{b.grupo}</span>} />
+      <FaixaBolao b={b} topo={veioDoApp
+        ? <Link to="/" className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> Início</Link>
+        : <span className="font-semibold">{b.turma}</span>} />
       <main className="mx-auto grid max-w-5xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
           {b.eu && <MinhaParte b={b} eu={b.eu} url={url} setDados={setDados} />}
@@ -55,7 +62,7 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
           <Papel><details><summary className="min-h-8 text-xl font-bold">Histórico do bolão</summary><div className="mt-3"><Historico b={b} /></div></details></Papel>
         </div>
       </main>
-      <footer className="mx-auto max-w-5xl px-4 pb-10 text-[0.9375rem] text-lapis">Registro interno do grupo, sem vínculo com a Caixa. A aposta que vale é a do bilhete oficial.</footer>
+      <footer className="mx-auto max-w-5xl px-4 pb-10 text-[0.9375rem] text-lapis">Registro interno da turma, sem vínculo com a Caixa. A aposta que vale é a do bilhete oficial.</footer>
     </>
   );
 }

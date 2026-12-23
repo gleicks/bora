@@ -5,7 +5,7 @@ const CORACAO = 'M24 23.2C17 17.4 12.4 12.8 15.2 7.4 17.2 3.6 22 4.2 24 8 26 4.2
 const PETALA = 'M24 22.5C18.5 17.5 17 13 17.6 9.4 18.2 5.6 20.8 3.2 24 3.2S29.8 5.6 30.4 9.4C31 13 29.5 17.5 24 22.5Z';
 
 /**
- * Desenhos próprios do Cota Certa, não os logotipos oficiais da Caixa.
+ * Desenhos próprios do BORA, não os logotipos oficiais da Caixa.
  * Cada loteria tem um trevo diferente, para ser reconhecida também sem a cor.
  */
 const DESENHO: Record<LoteriaId, { folhas: number; forma: string; largura: number; alternar?: boolean; centro?: 'bola' | 'mais' }> = {
@@ -35,16 +35,15 @@ export function Trevo({ loteria, tamanho = 32, fundo = '#fff', className = '' }:
   );
 }
 
-/** Símbolo do sistema: uma bola de sorteio com a cota marcada. */
+/** Símbolo do sistema: o convite na conversa, já combinado. */
 export function Simbolo({ tamanho = 34 }: { tamanho?: number }) {
   return (
     <svg viewBox="0 0 32 32" width={tamanho} height={tamanho} aria-hidden className="shrink-0">
-      <circle cx="16" cy="16" r="16" fill="#0b51ab" />
-      <path d="M16 16V3.5A12.5 12.5 0 0 1 28.5 16Z" fill="#ffb03a" />
-      <path d="m9.2 16.8 4.6 4.6 9-9.6" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M9 2h14a8 8 0 0 1 8 8v8a8 8 0 0 1-8 8h-7.5L8 31.2V26A8 8 0 0 1 1 18v-8a8 8 0 0 1 8-8Z" fill="#ffb03a" />
+      <path d="m9.4 14.2 4.8 4.8 9-9.8" fill="none" stroke="#12233b" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 export function Marca({ clara }: { clara?: boolean }) {
-  return <span className={`inline-flex items-center gap-2.5 text-lg font-bold tracking-tight ${clara ? 'text-white' : 'text-tinta'}`}><Simbolo /> Cota Certa</span>;
+  return <span className={`inline-flex items-center gap-2.5 text-2xl leading-none font-extrabold tracking-tight ${clara ? 'text-white' : 'text-tinta'}`}><Simbolo /> BORA</span>;
 }

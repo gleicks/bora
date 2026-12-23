@@ -9,14 +9,14 @@ import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, useAcao, useAviso, u
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { DialogoJogos } from './DialogoJogos.tsx';
-import type { DadosGrupo } from './Grupo.tsx';
+import type { DadosTurma } from './Turma.tsx';
 import { NOME_FONTE } from './Resultados.tsx';
 
 type Participacao = BolaoCompleto['participacoes'][number];
 type Aba = 'pessoas' | 'jogos' | 'resultado' | 'historico';
 type Janela = 'participantes' | 'jogos' | 'fechar' | 'reabrir' | 'cancelar' | null;
 
-const linkGrupo = (b: BolaoCompleto) => `${location.origin}/b/${b.token}`;
+const linkTurma = (b: BolaoCompleto) => `${location.origin}/b/${b.token}`;
 const linkPessoal = (p: Participacao) => `${location.origin}/p/${p.token}`;
 
 function mensagemCobranca(b: BolaoCompleto, p: Participacao): string {
@@ -44,11 +44,11 @@ export function Bolao() {
     <>
       <FaixaBolao b={b}
         topo={<>
-          <Link to={`/grupos/${b.grupoId}`} className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> {b.grupo}</Link>
+          <Link to={`/turmas/${b.turmaId}`} className="inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> {b.turma}</Link>
           {b.status === 'aberto' && <Link to={`/boloes/${b.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
         </>}
         acoes={<>
-          <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${b.titulo}: acompanhe quem pagou, os jogos e o resultado.\n${linkGrupo(b)}`, 'Link copiado. Cole no grupo da turma.')}><Link2 size={18} aria-hidden /> Copiar link do grupo</button>
+          <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${b.titulo}: acompanhe quem pagou, os jogos e o resultado.\n${linkTurma(b)}`, 'Link copiado. Cole na conversa da turma.')}><Link2 size={18} aria-hidden /> Copiar link da turma</button>
           {b.status === 'aberto' && <button type="button" className="botao botao-faixa" onClick={() => setJanela('fechar')}><Lock size={18} aria-hidden /> Fechar bolão</button>}
           {b.status === 'fechado' && !passou && <button type="button" className="botao botao-faixa" onClick={() => setJanela('reabrir')}>Reabrir bolão</button>}
         </>} />
@@ -96,8 +96,8 @@ function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou
         {b.status === 'aberto' && !passou && <button type="button" className="botao botao-pequeno" onClick={incluir}><Plus size={18} aria-hidden /> Incluir</button>}
       </div>
       {b.status === 'aberto' && passou && <p className="nota nota-alerta mb-3">O horário do sorteio passou com o bolão aberto. Confirme quem já tinha pagado e feche o bolão. O histórico marca o que for feito agora.</p>}
-      {!lista.length && <p className="text-lapis">Ninguém no bolão ainda. Inclua as pessoas do grupo para gerar o Pix de cada uma.</p>}
-      {b.status === 'aberto' && !b.pix && lista.length > 0 && <p className="nota nota-alerta mb-3">O grupo está sem chave Pix, e os amigos não verão como pagar. <Link className="link" to={`/grupos/${b.grupoId}`}>Cadastrar em Dados e Pix</Link></p>}
+      {!lista.length && <p className="text-lapis">Ninguém no bolão ainda. Inclua as pessoas da turma para gerar o Pix de cada uma.</p>}
+      {b.status === 'aberto' && !b.pix && lista.length > 0 && <p className="nota nota-alerta mb-3">O bolão está sem chave Pix, e os amigos não verão como pagar. <Link className="link" to={`/boloes/${b.id}/editar`}>Informar uma chave</Link></p>}
       <ul className="divide-y divide-linha">
         {lista.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
@@ -187,7 +187,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
 }
 
 function IncluirParticipantes({ b, aoFechar, setDados }: PropsJanela) {
-  const { dados: g, erro } = useDados<DadosGrupo>(`/api/grupos/${b.grupoId}`);
+  const { dados: g, erro } = useDados<DadosTurma>(`/api/turmas/${b.turmaId}`);
   const { ocupado, executar } = useAcao();
   const [marcados, setMarcados] = useState<string[]>([]);
   const dentro = new Set(b.participacoes.map((p) => p.pessoaId));
@@ -200,7 +200,7 @@ function IncluirParticipantes({ b, aoFechar, setDados }: PropsJanela) {
   return (
     <Dialogo titulo="Incluir participantes" aoFechar={aoFechar}>
       {!g ? <p>{erro?.message ?? 'Carregando'}</p> : !livres.length ? (
-        <p>Todas as pessoas ativas do grupo já estão no bolão. <Link className="link" to={`/grupos/${b.grupoId}`}>Cadastrar mais pessoas</Link></p>
+        <p>Todas as pessoas ativas da turma já estão no bolão. <Link className="link" to={`/turmas/${b.turmaId}`}>Cadastrar mais pessoas</Link></p>
       ) : (
         <form onSubmit={enviar} className="space-y-4">
           <ul className="max-h-72 overflow-y-auto rounded-xl border border-linha px-3">
@@ -332,7 +332,7 @@ function ComMotivo({ b, acao, aoFechar, setDados }: PropsJanela & { acao: 'reabr
         <p>{reabrir ? 'Jogos, cotas e pagamentos voltam a aceitar mudanças.' : 'O bolão para de receber pagamentos e não pode ser retomado. A devolução do que já foi pago é feita por você.'} O motivo aparece para todos no histórico.</p>
         <Campo rotulo="Motivo"><input className="campo" name="motivo" minLength={3} maxLength={200} required data-foco /></Campo>
         <button className={`botao w-full ${reabrir ? 'botao-principal' : 'botao-perigo'}`} disabled={ocupado}>{reabrir ? 'Reabrir bolão' : 'Cancelar bolão'}</button>
-        {!reabrir && vazio && <button type="button" className="link min-h-11 w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Excluir este bolão?', texto: 'Ele some por completo, inclusive para quem já tem o link.', acao: 'Excluir bolão' })) void executar(async () => { await api('DELETE', `/api/boloes/${b.id}`); await ir(`/grupos/${b.grupoId}`, { replace: true }); }, 'Bolão excluído.'); }}>Foi criado por engano? Excluir sem deixar registro</button>}
+        {!reabrir && vazio && <button type="button" className="link min-h-11 w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Excluir este bolão?', texto: 'Ele some por completo, inclusive para quem já tem o link.', acao: 'Excluir bolão' })) void executar(async () => { await api('DELETE', `/api/boloes/${b.id}`); await ir(`/turmas/${b.turmaId}`, { replace: true }); }, 'Bolão excluído.'); }}>Foi criado por engano? Excluir sem deixar registro</button>}
       </form>
     </Dialogo>
   );

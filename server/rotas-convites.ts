@@ -28,7 +28,7 @@ export async function rotasConvites(app: FastifyInstance, { db, modo, seguro }: 
     await q('SELECT 1 FROM turmas WHERE id = $1 FOR UPDATE', [c.turma_id]);
     if ((await q('SELECT 1 FROM pessoas WHERE turma_id = $1 AND usuario_id = $2', [c.turma_id, u.id])).length) return { turmaId: c.turma_id };
     if (c.pessoa_id) {
-      const [p] = await q('UPDATE pessoas SET usuario_id = $2, ativo = true WHERE id = $1 AND usuario_id IS NULL RETURNING id', [c.pessoa_id, u.id]);
+      const [p] = await q("UPDATE pessoas SET usuario_id = $2, ativo = true, email = CASE email WHEN '' THEN $3 ELSE email END WHERE id = $1 AND usuario_id IS NULL RETURNING id", [c.pessoa_id, u.id, u.email]);
       if (!p) throw new Aviso('Este convite já foi usado. Peça outro a quem convidou você.', 409);
       await q('DELETE FROM convites WHERE pessoa_id = $1', [c.pessoa_id]);
     } else {

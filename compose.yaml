@@ -1,23 +1,23 @@
-# Stack para o Portainer. O app entra na rede do Nginx Proxy Manager; o banco fica isolado.
+# Stack para o Portainer. Cada instalação do BORA é uma stack separada, com seu próprio .env. O app entra na rede do Nginx Proxy Manager; o banco fica isolado.
 services:
   db:
     image: postgres:17
     restart: unless-stopped
     environment:
-      POSTGRES_DB: cota_certa
-      POSTGRES_USER: cota_certa
+      POSTGRES_DB: ${BANCO_NOME:-bora}
+      POSTGRES_USER: ${BANCO_USUARIO:-bora}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
     volumes:
       - dados:/var/lib/postgresql/data
     networks: [interna]
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "cota_certa"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${BANCO_USUARIO:-bora}"]
       interval: 5s
       timeout: 3s
       retries: 12
 
   app:
-    image: ${COTA_CERTA_IMAGE:-cota-certa:1.0.0}
+    image: ${BORA_IMAGE:-bora:2.0.0}
     build: .
     restart: unless-stopped
     init: true
@@ -26,9 +26,10 @@ services:
         condition: service_healthy
     environment:
       PGHOST: db
-      PGDATABASE: cota_certa
-      PGUSER: cota_certa
+      PGDATABASE: ${BANCO_NOME:-bora}
+      PGUSER: ${BANCO_USUARIO:-bora}
       PGPASSWORD: ${POSTGRES_PASSWORD}
+      MODO: ${MODO:-privado}
       ADMIN_NOME: ${ADMIN_NOME:-Organizador}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -38,7 +39,7 @@ services:
       interna:
       # Saída para a internet (consulta à Caixa) e entrada pelo proxy.
       proxy:
-        aliases: [cota-certa]
+        aliases: ["${APELIDO:-bora}"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/saude').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s

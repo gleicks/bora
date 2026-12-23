@@ -5,9 +5,9 @@ import type { BolaoCompleto } from '../../server/boloes.ts';
 import { LISTA_LOTERIAS, LOTERIAS, precoJogo, type LoteriaId } from '../../shared/loterias.ts';
 import { api, useDados } from '../api.ts';
 import { centavos, doCampo, paraCampo, plural, reais, valorCampo } from '../formato.ts';
-import { Campo, Carregando, Papel, useAcao, useAviso } from '../ui/base.tsx';
+import { Campo, CamposPix, Carregando, Papel, useAcao, useAviso } from '../ui/base.tsx';
 import { Trevo } from '../ui/marca.tsx';
-import type { DadosGrupo } from './Grupo.tsx';
+import type { DadosTurma } from './Turma.tsx';
 
 /** Sorteio especial em destaque. Some da tela quando a data passa. */
 const ESPECIAL = {
@@ -17,28 +17,29 @@ const ESPECIAL = {
 };
 
 export function FormBolao() {
-  const { id, grupoId } = useParams();
-  return id ? <Editar id={id} /> : <Novo grupoId={grupoId!} />;
+  const { id, turmaId } = useParams();
+  return id ? <Editar id={id} /> : <Novo turmaId={turmaId!} />;
 }
-function Novo({ grupoId }: { grupoId: string }) {
-  const { dados: g, erro, recarregar } = useDados<DadosGrupo>(`/api/grupos/${grupoId}`);
-  return g ? <Formulario grupo={g} /> : <Carregando erro={erro} tentar={recarregar} />;
+function Novo({ turmaId }: { turmaId: string }) {
+  const { dados: g, erro, recarregar } = useDados<DadosTurma>(`/api/turmas/${turmaId}`);
+  return g ? <Formulario turma={g} /> : <Carregando erro={erro} tentar={recarregar} />;
 }
 function Editar({ id }: { id: string }) {
   const { dados: b, erro, recarregar } = useDados<BolaoCompleto>(`/api/boloes/${id}`);
   return b ? <Formulario b={b} /> : <Carregando erro={erro} tentar={recarregar} />;
 }
 
-function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
+function Formulario({ b, turma }: { b?: BolaoCompleto; turma?: DadosTurma }) {
   const ir = useNavigate();
   const avisar = useAviso();
   const { ocupado, executar } = useAcao();
-  const ativos = grupo?.pessoas.filter((p) => p.ativo).length ?? 0;
+  const ativos = turma?.pessoas.filter((p) => p.ativo).length ?? 0;
   const [f, setF] = useState({
     titulo: b?.titulo ?? '', loteria: b?.loteria ?? ('megasena' as LoteriaId), concurso: b?.concurso ? String(b.concurso) : '',
     sorteio: b ? paraCampo(b.sorteioEm) : '', pagar: b ? paraCampo(b.pagarAte) : '',
     cota: b ? valorCampo(b.valorCota) : '', custos: b?.outrosCustos ? valorCampo(b.outrosCustos) : '', recado: b?.recado ?? '', todos: true,
   });
+  const [outroPix, setOutroPix] = useState(Boolean(b?.pixProprio));
   const mudar = (m: Partial<typeof f>) => setF((x) => ({ ...x, ...m }));
   const l = LOTERIAS[f.loteria];
   // Depois do sorteio, só nome, prazo, valores e recado ainda podem mudar.
@@ -55,20 +56,23 @@ function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
     });
   }
 
-  function enviar(e: FormEvent) {
+  function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const doPix = new FormData(e.currentTarget);
+    const pix = Object.fromEntries(['pixTipo', 'pixChave', 'pixTitular', 'pixCidade'].map((c) => [c, outroPix ? doPix.get(c) : '']));
+    if (outroPix && (!pix.pixTipo || !pix.pixChave)) return avisar('Escolha o tipo e informe a chave Pix, ou desmarque a opção.', true);
     const valorCota = centavos(f.cota);
     const outrosCustos = f.custos.trim() ? centavos(f.custos) : 0;
     if (valorCota === null || valorCota < 100) return avisar('Informe o valor da cota, a partir de R$ 1,00.', true);
     if (outrosCustos === null) return avisar('O valor de outros custos não foi entendido. Use o formato 10,00.', true);
     const corpo = {
       titulo: f.titulo, loteria: f.loteria, concurso: f.concurso ? Number(f.concurso) : null,
-      sorteioEm: doCampo(f.sorteio), pagarAte: doCampo(f.pagar), valorCota, outrosCustos, recado: f.recado,
+      sorteioEm: doCampo(f.sorteio), pagarAte: doCampo(f.pagar), valorCota, outrosCustos, recado: f.recado, ...pix,
     };
     void executar(async () => {
       if (b) { await api('PUT', `/api/boloes/${b.id}`, corpo); await ir(`/boloes/${b.id}`); }
       else {
-        const novo = await api('POST', `/api/grupos/${grupo!.id}/boloes`, { ...corpo, incluirTodos: f.todos });
+        const novo = await api('POST', `/api/turmas/${turma!.id}/boloes`, { ...corpo, incluirTodos: f.todos });
         await ir(`/boloes/${novo.id}`, { replace: true });
       }
     }, b ? 'Bolão salvo.' : 'Bolão criado.');
@@ -76,7 +80,7 @@ function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-4">
-      <Link to={b ? `/boloes/${b.id}` : `/grupos/${grupo!.id}`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> {b ? b.titulo : grupo!.nome}</Link>
+      <Link to={b ? `/boloes/${b.id}` : `/turmas/${turma!.id}`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> {b ? b.titulo : turma!.nome}</Link>
       <h1 className="mb-5 text-3xl">{b ? 'Editar bolão' : 'Novo bolão'}</h1>
       {mostrarEspecial && (
         <div className="mb-4 flex flex-wrap items-center gap-4 rounded-2xl p-4 sm:px-6" style={{ background: LOTERIAS[ESPECIAL.loteria].cor, color: '#fff' }}>
@@ -114,8 +118,12 @@ function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
             <Campo rotulo="Outros custos (R$, opcional)" dica="Como a taxa de bolão da lotérica."><input className="campo" inputMode="decimal" value={f.custos} onChange={(e) => mudar({ custos: e.target.value })} /></Campo>
           </div>
           <Campo rotulo="Recado para os participantes (opcional)" dica="Combine aqui o que fazer com o saldo e com prêmios pequenos."><textarea className="campo min-h-24" value={f.recado} onChange={(e) => mudar({ recado: e.target.value })} maxLength={1000} /></Campo>
+          <div className="space-y-4">
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={outroPix} onChange={(e) => setOutroPix(e.target.checked)} /> Receber em uma chave Pix só deste bolão</label>
+            {outroPix ? <CamposPix pix={b?.pixProprio} /> : <p className="text-lapis">{turma ? (turma.temPix ? 'Sem marcar, vale a chave Pix da turma.' : 'A turma está sem chave Pix. Marque para informar a sua.') : 'Sem marcar, vale a chave Pix da turma, se houver.'}</p>}
+          </div>
           {!b && ativos > 0 && (
-            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={f.todos} onChange={(e) => mudar({ todos: e.target.checked })} /> {ativos === 1 ? 'Incluir a pessoa ativa' : `Incluir as ${ativos} pessoas ativas`} do grupo com 1 cota</label>
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={f.todos} onChange={(e) => mudar({ todos: e.target.checked })} /> {ativos === 1 ? 'Incluir a pessoa ativa' : `Incluir as ${ativos} pessoas ativas`} da turma com 1 cota</label>
           )}
           <button className="botao botao-principal w-full" disabled={ocupado}>{b ? 'Salvar bolão' : 'Criar bolão'}</button>
         </form>
