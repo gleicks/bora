@@ -1,0 +1,111 @@
+import { LOTERIAS, acertouExtra, contarAcertos, premioEstimado, ratear, type LoteriaId, type Rateio } from '../shared/loterias.ts';
+import type { Consulta, Linha } from './db.ts';
+
+export interface Resultado {
+  dezenas: number[];
+  dezenas2: number[] | null;
+  extra: string | null;
+  rateio: Rateio[];
+  fonte: 'caixa' | 'manual';
+}
+
+export const registrar = (q: Consulta, bolaoId: string, autor: string, texto: string) =>
+  q('INSERT INTO historico (bolao_id, autor, texto) VALUES ($1, $2, $3)', [bolaoId, autor, texto]);
+
+/** "Ana Paula Souza" vira "Ana S.": identifica entre amigos sem expor o nome completo. */
+export function nomePublico(nome: string): string {
+  const partes = nome.trim().split(/\s+/);
+  return partes.length > 1 ? `${partes[0]} ${partes.at(-1)![0]!.toUpperCase()}.` : partes[0]!;
+}
+
+/** Tudo sobre um bolão, já com totais, acertos e rateio calculados. */
+export async function carregarBolao(q: Consulta, id: string) {
+  const [b] = await q(`SELECT b.*, g.nome AS grupo_nome, g.pix_tipo, g.pix_chave, g.pix_titular, g.pix_cidade
+    FROM boloes b JOIN grupos g ON g.id = b.grupo_id WHERE b.id = $1`, [id]);
+  if (!b) return null;
+  const participacoes = await q(`SELECT p.*, pe.nome, pe.telefone,
+      (SELECT coalesce(json_agg(json_build_object('id', a.id, 'mime', a.mime, 'em', a.criado_em) ORDER BY a.criado_em DESC), '[]')
+       FROM arquivos a WHERE a.participacao_id = p.id) AS comprovantes
+    FROM participacoes p JOIN pessoas pe ON pe.id = p.pessoa_id WHERE p.bolao_id = $1 ORDER BY lower(pe.nome)`, [id]);
+  const jogos = await q('SELECT id, dezenas, extra, preco, apos_sorteio, criado_em FROM jogos WHERE bolao_id = $1 ORDER BY ordem', [id]);
+  const bilhetes = await q('SELECT id, mime, apos_sorteio, criado_em FROM arquivos WHERE bolao_id = $1 AND participacao_id IS NULL ORDER BY criado_em', [id]);
+  const historico = await q('SELECT autor, texto, em FROM historico WHERE bolao_id = $1 ORDER BY id DESC', [id]);
+
+  const l = LOTERIAS[b.loteria as LoteriaId];
+  const resultado = b.resultado as Resultado | null;
+  const soma = (linhas: Linha[], f: (x: Linha) => number) => linhas.reduce((t, x) => t + f(x), 0);
+  const pagas = participacoes.filter((p) => p.pagamento === 'pago');
+  const cotas = soma(participacoes, (p) => p.cotas);
+  const cotasPagas = soma(pagas, (p) => p.cotas);
+  const custoJogos = soma(jogos, (j) => j.preco);
+  const { porCota, sobra } = ratear(b.premio ?? 0, cotasPagas);
+  const jogosLidos = jogos.map((j) => ({
+    id: j.id as string,
+    dezenas: j.dezenas as number[],
+    extra: j.extra as string | null,
+    preco: j.preco as number,
+    aposSorteio: j.apos_sorteio as boolean,
+    acertos: resultado ? contarAcertos(l, j.dezenas, resultado.dezenas) : null,
+    acertos2: resultado?.dezenas2 ? contarAcertos(l, j.dezenas, resultado.dezenas2) : null,
+    acertouExtra: resultado ? acertouExtra(l, j.extra, resultado.extra) : false,
+  }));
+
+  return {
+    id: b.id as string,
+    grupoId: b.grupo_id as string,
+    grupo: b.grupo_nome as string,
+    token: b.token as string,
+    titulo: b.titulo as string,
+    loteria: b.loteria as LoteriaId,
+    concurso: b.concurso as number | null,
+    sorteioEm: b.sorteio_em as Date,
+    pagarAte: b.pagar_ate as Date,
+    valorCota: b.valor_cota as number,
+    outrosCustos: b.outros_custos as number,
+    recado: b.recado as string,
+    status: b.status as 'aberto' | 'fechado' | 'apurado' | 'cancelado',
+    resultado,
+    premio: b.premio as number | null,
+    premioEstimado: resultado ? premioEstimado(l, jogosLidos, resultado) : null,
+    pix: b.pix_chave ? { chave: b.pix_chave as string, titular: b.pix_titular as string, cidade: b.pix_cidade as string } : null,
+    totais: {
+      cotas, cotasPagas,
+      arrecadado: cotasPagas * b.valor_cota,
+      previsto: cotas * b.valor_cota,
+      custoJogos,
+      saldo: cotasPagas * b.valor_cota - custoJogos - b.outros_custos,
+      premioPorCota: porCota, premioSobra: sobra,
+    },
+    participacoes: participacoes.map((p) => ({
+      id: p.id as string,
+      pessoaId: p.pessoa_id as string,
+      token: p.token as string,
+      nome: p.nome as string,
+      telefone: p.telefone as string,
+      cotas: p.cotas as number,
+      valor: p.cotas * b.valor_cota,
+      pagamento: p.pagamento as 'pendente' | 'em_analise' | 'pago',
+      pagoEm: p.pago_em as Date | null,
+      motivoRecusa: p.motivo_recusa as string,
+      premio: p.pagamento === 'pago' ? porCota * p.cotas : 0,
+      premioPagoEm: p.premio_pago_em as Date | null,
+      comprovantes: p.comprovantes as { id: string; mime: string; em: string }[],
+    })),
+    jogos: jogosLidos,
+    bilhetes: bilhetes.map((a) => ({ id: a.id as string, mime: a.mime as string, aposSorteio: a.apos_sorteio as boolean })),
+    historico: historico as unknown as { autor: string; texto: string; em: Date }[],
+  };
+}
+export type BolaoCompleto = NonNullable<Awaited<ReturnType<typeof carregarBolao>>>;
+
+/** O que qualquer pessoa com o link vê. Sem telefone, sem chave Pix, sem comprovante e sem links pessoais. */
+export function visaoPublica(b: BolaoCompleto) {
+  const { pix: _pix, grupoId: _g, id: _id, premioEstimado: _e, participacoes, ...resto } = b;
+  return {
+    ...resto,
+    participacoes: participacoes.map((p) => ({
+      nome: nomePublico(p.nome), cotas: p.cotas, pagamento: p.pagamento, premio: p.premio, premioPagoEm: p.premioPagoEm,
+    })),
+  };
+}
+export type BolaoPublico = ReturnType<typeof visaoPublica>;

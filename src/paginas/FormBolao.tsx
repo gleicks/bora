@@ -1,0 +1,120 @@
+import { ArrowLeft } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import type { BolaoCompleto } from '../../server/boloes.ts';
+import { LISTA_LOTERIAS, LOTERIAS, precoJogo, type LoteriaId } from '../../shared/loterias.ts';
+import { api, useDados } from '../api.ts';
+import { centavos, doCampo, paraCampo, plural, reais, valorCampo } from '../formato.ts';
+import { Campo, Carregando, Papel, useAcao, useAviso } from '../ui/base.tsx';
+import type { DadosGrupo } from './Grupo.tsx';
+
+/** Sorteio especial em destaque. Some da tela quando a data passa. */
+const ESPECIAL = {
+  nome: 'Mega da Virada 2026', loteria: 'megasena' as LoteriaId, concurso: '3100',
+  sorteio: '2027-01-01T11:00', pagar: '2026-12-30T20:00',
+  aviso: 'As apostas individuais vão até 31/12/2026 às 22h. O prazo sugerido deixa um dia para registrar os jogos.',
+};
+
+export function FormBolao() {
+  const { id, grupoId } = useParams();
+  return id ? <Editar id={id} /> : <Novo grupoId={grupoId!} />;
+}
+function Novo({ grupoId }: { grupoId: string }) {
+  const { dados: g, erro, recarregar } = useDados<DadosGrupo>(`/api/grupos/${grupoId}`);
+  return g ? <Formulario grupo={g} /> : <Carregando erro={erro} tentar={recarregar} />;
+}
+function Editar({ id }: { id: string }) {
+  const { dados: b, erro, recarregar } = useDados<BolaoCompleto>(`/api/boloes/${id}`);
+  return b ? <Formulario b={b} /> : <Carregando erro={erro} tentar={recarregar} />;
+}
+
+function Formulario({ b, grupo }: { b?: BolaoCompleto; grupo?: DadosGrupo }) {
+  const ir = useNavigate();
+  const avisar = useAviso();
+  const { ocupado, executar } = useAcao();
+  const ativos = grupo?.pessoas.filter((p) => p.ativo).length ?? 0;
+  const [f, setF] = useState({
+    titulo: b?.titulo ?? '', loteria: b?.loteria ?? ('megasena' as LoteriaId), concurso: b?.concurso ? String(b.concurso) : '',
+    sorteio: b ? paraCampo(b.sorteioEm) : '', pagar: b ? paraCampo(b.pagarAte) : '',
+    cota: b ? valorCampo(b.valorCota) : '', custos: b?.outrosCustos ? valorCampo(b.outrosCustos) : '', recado: b?.recado ?? '', todos: true,
+  });
+  const mudar = (m: Partial<typeof f>) => setF((x) => ({ ...x, ...m }));
+  const l = LOTERIAS[f.loteria];
+  const mostrarEspecial = !b && Date.now() < +new Date(doCampo(ESPECIAL.sorteio));
+
+  function buscarProximo() {
+    void executar(async () => {
+      const { proximo } = await api<{ proximo: { concurso: number; data: string } | null }>('GET', `/api/loterias/${f.loteria}/proximo`);
+      if (!proximo) return avisar('O site da Caixa não respondeu. Preencha o concurso e a data à mão.', true);
+      const domingo = new Date(`${proximo.data}T12:00:00-03:00`).getUTCDay() === 0;
+      mudar({ concurso: String(proximo.concurso), sorteio: `${proximo.data}T${domingo ? '11:00' : '21:00'}` });
+      avisar('Concurso e data preenchidos. Confira o horário do sorteio.');
+    });
+  }
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    const valorCota = centavos(f.cota);
+    const outrosCustos = f.custos.trim() ? centavos(f.custos) : 0;
+    if (valorCota === null || valorCota < 100) return avisar('Informe o valor da cota, a partir de R$ 1,00.', true);
+    if (outrosCustos === null) return avisar('O valor de outros custos não foi entendido. Use o formato 10,00.', true);
+    const corpo = {
+      titulo: f.titulo, loteria: f.loteria, concurso: f.concurso ? Number(f.concurso) : null,
+      sorteioEm: doCampo(f.sorteio), pagarAte: doCampo(f.pagar), valorCota, outrosCustos, recado: f.recado,
+    };
+    void executar(async () => {
+      if (b) { await api('PUT', `/api/boloes/${b.id}`, corpo); await ir(`/boloes/${b.id}`); }
+      else {
+        const novo = await api('POST', `/api/grupos/${grupo!.id}/boloes`, { ...corpo, incluirTodos: f.todos });
+        await ir(`/boloes/${novo.id}`, { replace: true });
+      }
+    }, b ? 'Bolão salvo.' : 'Bolão criado.');
+  }
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 py-4">
+      <Link to={b ? `/boloes/${b.id}` : `/grupos/${grupo!.id}`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold"><ArrowLeft size={20} aria-hidden /> {b ? b.titulo : grupo!.nome}</Link>
+      <h1 className="mb-5 text-3xl">{b ? 'Editar bolão' : 'Novo bolão'}</h1>
+      {mostrarEspecial && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-xl p-4 sm:px-6" style={{ background: LOTERIAS[ESPECIAL.loteria].cor, color: '#fff' }}>
+          <div className="max-w-sm"><p className="text-lg font-bold">{ESPECIAL.nome}</p><p>{ESPECIAL.aviso}</p></div>
+          <button type="button" className="botao botao-faixa" onClick={() => mudar({ titulo: ESPECIAL.nome, loteria: ESPECIAL.loteria, concurso: ESPECIAL.concurso, sorteio: ESPECIAL.sorteio, pagar: ESPECIAL.pagar })}>Preencher com ela</button>
+        </div>
+      )}
+      <Papel>
+        <form onSubmit={enviar} className="space-y-5">
+          <Campo rotulo="Nome do bolão"><input className="campo" value={f.titulo} onChange={(e) => mudar({ titulo: e.target.value })} maxLength={80} required /></Campo>
+          <fieldset disabled={Boolean(b?.jogos.length)}>
+            <legend className="mb-2 font-semibold">Loteria</legend>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {LISTA_LOTERIAS.map((o) => (
+                <label key={o.id} className="relative flex min-h-12 items-center rounded-lg px-3 font-bold has-checked:outline-3 has-checked:outline-offset-2 has-checked:outline-tinta has-focus-visible:outline-[#6ea0ff] has-disabled:opacity-50" style={{ background: o.cor, color: o.corTexto }}>
+                  <input type="radio" name="loteria" className="absolute inset-0 cursor-pointer opacity-0" checked={f.loteria === o.id} onChange={() => mudar({ loteria: o.id, concurso: '', sorteio: '' })} />
+                  {o.nome}
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-lapis">{b?.jogos.length ? 'Remova os jogos registrados para trocar a loteria.' : `Aposta simples de ${plural(l.base, 'número', 'números')}: ${reais(precoJogo(l, l.base, l.extra === 'trevos' ? '1 2' : null))}.`}</p>
+          </fieldset>
+          <div className="grid items-end gap-4 sm:grid-cols-2">
+            <Campo rotulo="Concurso (opcional)"><input className="campo" inputMode="numeric" pattern="[0-9]{1,5}" value={f.concurso} onChange={(e) => mudar({ concurso: e.target.value })} /></Campo>
+            <button type="button" className="botao" disabled={ocupado} onClick={buscarProximo}>Buscar próximo na Caixa</button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo="Data e hora do sorteio" dica="Horário de Brasília."><input className="campo" type="datetime-local" value={f.sorteio} onChange={(e) => mudar({ sorteio: e.target.value })} required /></Campo>
+            <Campo rotulo="Pagar até" dica="Deixe folga para registrar os jogos."><input className="campo" type="datetime-local" value={f.pagar} max={f.sorteio || undefined} onChange={(e) => mudar({ pagar: e.target.value })} required /></Campo>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo="Valor da cota (R$)"><input className="campo" inputMode="decimal" placeholder="20,00" value={f.cota} onChange={(e) => mudar({ cota: e.target.value })} required /></Campo>
+            <Campo rotulo="Outros custos (R$, opcional)" dica="Como a taxa de bolão da lotérica."><input className="campo" inputMode="decimal" value={f.custos} onChange={(e) => mudar({ custos: e.target.value })} /></Campo>
+          </div>
+          <Campo rotulo="Recado para os participantes (opcional)" dica="Combine aqui o que fazer com o saldo e com prêmios pequenos."><textarea className="campo min-h-24" value={f.recado} onChange={(e) => mudar({ recado: e.target.value })} maxLength={1000} /></Campo>
+          {!b && ativos > 0 && (
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={f.todos} onChange={(e) => mudar({ todos: e.target.checked })} /> {ativos === 1 ? 'Incluir a pessoa ativa' : `Incluir as ${ativos} pessoas ativas`} do grupo com 1 cota</label>
+          )}
+          <button className="botao botao-principal w-full" disabled={ocupado}>{b ? 'Salvar bolão' : 'Criar bolão'}</button>
+        </form>
+      </Papel>
+    </main>
+  );
+}

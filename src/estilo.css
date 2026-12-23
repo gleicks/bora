@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/archivo/wdth.css';
+
+@theme {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-balcao: #e6ebef;
+  --color-papel: #ffffff;
+  --color-tinta: #16232e;
+  --color-lapis: #53626e;
+  --color-linha: #c7d1d9;
+  --color-caneta: #1746a2;
+  --color-caneta-clara: #e3ebfb;
+  --color-pago: #0a6b42;
+  --color-analise: #8a4b00;
+  --color-falta: #a8231c;
+}
+
+@layer base {
+  html { background: var(--color-balcao); color: var(--color-tinta); font-variant-numeric: tabular-nums; }
+  body { font-size: 1rem; line-height: 1.5; -webkit-text-size-adjust: 100%; }
+  h1, h2, h3 { font-weight: 750; font-stretch: 112%; line-height: 1.15; text-wrap: balance; }
+  button, label, summary, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid #6ea0ff; outline-offset: 2px; border-radius: 4px; }
+  dialog { margin: auto; }
+  dialog::backdrop { background: rgb(22 35 46 / 0.55); }
+}
+
+@layer components {
+  .botao { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.5rem 1rem; border-radius: 0.5rem; font-weight: 650; border: 1.5px solid var(--color-linha); background: var(--color-papel); color: var(--color-tinta); text-align: center; line-height: 1.2; }
+  .botao:hover:not(:disabled) { border-color: var(--color-tinta); }
+  .botao:disabled { opacity: 0.55; }
+  .botao-principal { background: var(--color-caneta); border-color: var(--color-caneta); color: #fff; }
+  .botao-principal:hover:not(:disabled) { background: #0f3480; border-color: #0f3480; }
+  .botao-perigo { color: var(--color-falta); }
+  .botao-faixa { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 55%, transparent); }
+  .botao-faixa:hover:not(:disabled) { border-color: currentColor; }
+  .botao-pequeno { min-height: 2.5rem; padding: 0.375rem 0.75rem; font-size: 0.9375rem; }
+  .campo { width: 100%; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 1.5px solid #8596a3; border-radius: 0.5rem; background: #fff; }
+  .link { color: var(--color-caneta); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Casa do volante: o contorno impresso que a caneta preenche. */
+  .casa { display: grid; place-items: center; aspect-ratio: 1.12; border: 1.5px solid currentColor; border-radius: 0.3rem; font-size: clamp(0.72rem, 2.9vw, 0.95rem); font-weight: 600; line-height: 1; min-width: 0; }
+  .dezena { display: inline-grid; place-items: center; min-width: 2.15rem; height: 1.95rem; padding-inline: 0.25rem; border: 1.5px solid #8596a3; border-radius: 0.3rem; font-weight: 650; }
+  .dezena-acerto { background: var(--lot); color: var(--lot-texto); border-color: color-mix(in srgb, var(--lot) 80%, #000); }
+
+  /* Picote entre a faixa colorida e o papel, como no canhoto. */
+  .picote { height: 10px; background: radial-gradient(circle at 8px 10px, var(--color-balcao) 5px, transparent 5.5px) 0 0 / 16px 10px repeat-x; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: abrir 0.16s ease-out; }
+  @keyframes abrir { from { opacity: 0; transform: translateY(8px); } }
+}

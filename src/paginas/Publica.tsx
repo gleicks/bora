@@ -1,0 +1,105 @@
+import { Copy } from 'lucide-react';
+import QRCode from 'qrcode';
+import { useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router';
+import type { BolaoCompleto, BolaoPublico } from '../../server/boloes.ts';
+import { pixCopiaECola } from '../../shared/pix.ts';
+import { useDados } from '../api.ts';
+import { diaHora, plural, reais } from '../formato.ts';
+import { Carregando, Papel, Situacao, useCopiar } from '../ui/base.tsx';
+import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, encerrado } from '../ui/bolao.tsx';
+import { BotaoEnviar } from '../ui/enviar.tsx';
+
+type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes'>;
+type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu };
+
+export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
+  const { token } = useParams();
+  const url = `/api/publico/${pessoal ? 'participacao' : 'bolao'}/${token}`;
+  const { dados: b, setDados, erro, recarregar } = useDados<Pagina>(url);
+  useEffect(() => { if (b) document.title = b.titulo; }, [b]);
+  if (!b) return <Carregando erro={erro?.status === 404 || erro?.status === 400 ? new Error('Este link não vale mais ou foi copiado pela metade. Peça outro ao organizador.') : erro} tentar={recarregar} />;
+  const pagos = b.participacoes.filter((p) => p.pagamento === 'pago').length;
+  return (
+    <>
+      <FaixaBolao b={b} topo={<span className="font-semibold">{b.grupo}</span>} />
+      <main className="mx-auto grid max-w-5xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
+        <div className="min-w-0 space-y-4">
+          {b.eu && <MinhaParte b={b} eu={b.eu} url={url} setDados={setDados} />}
+          {b.recado && <Papel><h2 className="mb-1 text-xl">Recado do organizador</h2><p className="whitespace-pre-line">{b.recado}</p></Papel>}
+          <Papel>
+            <h2 className="mb-4 text-xl">Jogos</h2>
+            {b.jogos.length ? <ListaJogos b={b} /> : <p className="text-lapis">Os jogos aparecem aqui assim que forem registrados.</p>}
+          </Papel>
+          <Papel>
+            <h2 className="mb-3 text-xl">Bilhete oficial</h2>
+            {b.bilhetes.length ? <Bilhetes b={b} url={(id) => `/api/publico/bolao/${b.token}/bilhete/${id}`} /> : <p className="text-lapis">A foto do bilhete ainda não foi publicada.</p>}
+          </Papel>
+        </div>
+        <div className="space-y-4">
+          <Contas b={b} />
+          <Papel>
+            <h2 className="text-xl">Participantes</h2>
+            <p className="mb-2 text-lapis">{pagos} de {b.participacoes.length} com pagamento confirmado</p>
+            <ul className="divide-y divide-linha">
+              {b.participacoes.map((p, i) => (
+                <li key={i} className="flex items-center justify-between gap-3 py-2.5">
+                  <span><span className="font-semibold">{p.nome}</span><span className="block text-[0.9375rem] text-lapis">{plural(p.cotas, 'cota', 'cotas')}{p.premio > 0 && `, prêmio de ${reais(p.premio)}${p.premioPagoEm ? ' pago' : ''}`}</span></span>
+                  <Situacao pagamento={p.pagamento} encerrado={encerrado(b)} />
+                </li>
+              ))}
+            </ul>
+          </Papel>
+          <Papel><details><summary className="min-h-8 text-xl font-bold">Histórico do bolão</summary><div className="mt-3"><Historico b={b} /></div></details></Papel>
+        </div>
+      </main>
+      <footer className="mx-auto max-w-5xl px-4 pb-10 text-[0.9375rem] text-lapis">Registro interno do grupo, sem vínculo com a Caixa. A aposta que vale é a do bilhete oficial.</footer>
+    </>
+  );
+}
+
+function MinhaParte({ b, eu, url, setDados }: { b: Pagina; eu: Eu; url: string; setDados: (b: Pagina) => void }) {
+  const copiar = useCopiar();
+  const [qr, setQr] = useState('');
+  const pagar = b.status === 'aberto' && eu.pagamento !== 'pago';
+  const codigo = useMemo(() => (b.pix ? pixCopiaECola({ ...b.pix, centavos: eu.valor }) : ''), [b.pix, eu.valor]);
+  useEffect(() => { if (codigo && pagar) void QRCode.toDataURL(codigo, { margin: 1, width: 440 }).then(setQr); }, [codigo, pagar]);
+  const enviar = (texto: string, principal: boolean) => <BotaoEnviar url={`${url}/comprovante`} pronto={setDados} sucesso="Comprovante enviado. O organizador vai conferir." principal={principal}>{texto}</BotaoEnviar>;
+  return (
+    <Papel className="outline-3 outline-caneta">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl">{eu.nome.split(' ')[0]}, sua parte é {reais(eu.valor)}</h2>
+          <p className="text-lapis">{plural(eu.cotas, 'cota', 'cotas')} de {reais(b.valorCota)}</p>
+        </div>
+        <Situacao pagamento={eu.pagamento} encerrado={encerrado(b)} />
+      </div>
+      {eu.pagamento === 'pago' && b.status !== 'cancelado' && <p className="mt-4">Pagamento confirmado. Você está no bolão{eu.premio > 0 && <>, e sua parte no prêmio é de <strong>{reais(eu.premio)}</strong>{eu.premioPagoEm ? `, paga em ${diaHora(eu.premioPagoEm)}` : ''}</>}.</p>}
+      {b.status !== 'aberto' && eu.pagamento !== 'pago' && b.status !== 'cancelado' && <p className="mt-4">O bolão fechou sem o seu pagamento confirmado, por isso você ficou fora deste. Se houve engano, fale com o organizador antes do sorteio.</p>}
+      {b.status === 'cancelado' && <p className="mt-4">Este bolão foi cancelado. Se você já pagou, combine a devolução com o organizador.</p>}
+      {pagar && eu.pagamento === 'em_analise' && <div className="mt-4 space-y-3"><p>Seu comprovante chegou e aguarda a conferência do organizador.</p>{enviar('Enviar outro comprovante', false)}</div>}
+      {pagar && eu.pagamento === 'pendente' && (
+        <>
+          {eu.motivoRecusa && <p className="mt-4 rounded-lg bg-[#fbe9e7] p-3"><strong>O organizador pediu outro comprovante:</strong> {eu.motivoRecusa}</p>}
+          <ol className="mt-5 grid gap-6 sm:grid-cols-2">
+            <li>
+              <h3 className="mb-2 text-lg">1. Pague até {diaHora(b.pagarAte)}</h3>
+              {b.pix ? (
+                <div className="space-y-3">
+                  {qr && <img src={qr} alt="QR Code do Pix" className="hidden size-44 sm:block" />}
+                  <p>Pix para <strong>{b.pix.titular}</strong>.<br /><span className="text-lapis [overflow-wrap:anywhere]">Chave {b.pix.chave}</span></p>
+                  <button type="button" className="botao botao-principal w-full" onClick={() => void copiar(codigo, 'Código Pix copiado. Cole no aplicativo do banco.')}><Copy size={18} aria-hidden /> Copiar código Pix</button>
+                </div>
+              ) : <p>O organizador ainda não cadastrou a chave Pix. Combine o pagamento direto com ele.</p>}
+            </li>
+            <li>
+              <h3 className="mb-2 text-lg">2. Envie o comprovante</h3>
+              <p className="mb-3">Pode ser o print da tela ou o PDF do banco. Só o organizador vê o arquivo.</p>
+              {enviar('Enviar comprovante', false)}
+            </li>
+          </ol>
+        </>
+      )}
+    </Papel>
+  );
+}

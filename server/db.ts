@@ -1,0 +1,58 @@
+import { readdir, readFile } from 'node:fs/promises';
+import pg from 'pg';
+
+export type Linha = Record<string, any>;
+export interface Consulta {
+  <T extends Linha = Linha>(sql: string, params?: unknown[]): Promise<T[]>;
+}
+export interface Banco {
+  q: Consulta;
+  /** Executa tudo ou nada. */
+  tx<T>(fn: (q: Consulta) => Promise<T>): Promise<T>;
+  fechar(): Promise<void>;
+}
+
+// Os valores em centavos cabem com folga no inteiro seguro do JavaScript.
+pg.types.setTypeParser(pg.types.builtins.INT8, Number);
+
+export function bancoPostgres(): Banco {
+  const pool = new pg.Pool({
+    ...(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {}),
+    max: 10,
+  });
+  pool.on('error', (e) => console.error('Conexão ociosa com o banco caiu:', e.message));
+  return {
+    q: async (sql, params) => (await pool.query(sql, params as any[])).rows as any,
+    async tx(fn) {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        const r = await fn(async (sql, params) => (await c.query(sql, params as any[])).rows as any);
+        await c.query('COMMIT');
+        return r;
+      } catch (e) {
+        await c.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        c.release();
+      }
+    },
+    fechar: () => pool.end(),
+  };
+}
+
+export async function migrar(db: Banco): Promise<void> {
+  const pasta = new URL('./migrations/', import.meta.url);
+  await db.q('CREATE TABLE IF NOT EXISTS migracoes (nome text PRIMARY KEY, em timestamptz NOT NULL DEFAULT now())');
+  const feitas = new Set((await db.q('SELECT nome FROM migracoes')).map((l) => l.nome));
+  for (const nome of (await readdir(pasta)).filter((n) => n.endsWith('.sql')).sort()) {
+    if (feitas.has(nome)) continue;
+    const sql = await readFile(new URL(nome, pasta), 'utf8');
+    await db.tx(async (q) => {
+      for (const comando of sql.replace(/^\s*--.*$/gm, '').split(/;\s*$/m)) {
+        if (comando.trim()) await q(comando);
+      }
+      await q('INSERT INTO migracoes (nome) VALUES ($1)', [nome]);
+    });
+  }
+}
