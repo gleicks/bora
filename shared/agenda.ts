@@ -18,6 +18,14 @@ export function arquivoAgenda(c: Compromisso, agora = new Date()): string {
   ].map((l) => (l ? dobrar(l) : l)).join('\r\n');
 }
 
+/** Endereço que o aplicativo de Android reconhece e passa para a agenda do celular. */
+export function linkAgendaDoCelular(c: Compromisso): string {
+  const inicio = +new Date(c.em);
+  // encodeURIComponent, e não URLSearchParams: o Android lê o sinal de mais como ele mesmo, não como espaço.
+  const p = { titulo: c.titulo, inicio, fim: inicio + DURACAO, local: c.local, mapa: c.mapa };
+  return `bora://agenda?${Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+}
+
 export function linkGoogleAgenda(c: Compromisso): string {
   const inicio = new Date(c.em);
   const p = new URLSearchParams({ action: 'TEMPLATE', text: c.titulo, dates: `${utc(inicio)}/${utc(new Date(+inicio + DURACAO))}`, location: c.local, details: c.mapa });

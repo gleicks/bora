@@ -6,12 +6,12 @@ export const MODULOS = ['boloes', 'churrasco', 'almoco', 'amigo', 'aniversario',
 export type Modulo = (typeof MODULOS)[number];
 export const moduloDe = (t: TipoEvento): Modulo => (t === 'festa' || t === 'vaquinha' ? 'aniversario' : t === 'jogo' ? 'games' : t);
 
-/** Na ordem do cabeçalho. `cor` é a cor exata da peça na logo; `curto` é o nome no celular. */
-export const INFO_MODULOS: { id: Modulo; nome: string; curto?: string; cor: string; tipos: TipoEvento[] }[] = [
+/** Na ordem do cabeçalho. `cor` é a cor exata da peça na logo. */
+export const INFO_MODULOS: { id: Modulo; nome: string; cor: string; tipos: TipoEvento[] }[] = [
   { id: 'churrasco', nome: 'Churrasco', cor: '#fe6b43', tipos: ['churrasco'] },
   { id: 'almoco', nome: 'Almoço', cor: '#fcae31', tipos: ['almoco'] },
-  { id: 'amigo', nome: 'Amigo secreto', curto: 'Amigo', cor: '#118f68', tipos: ['amigo'] },
-  { id: 'aniversario', nome: 'Aniversário', curto: 'Niver', cor: '#f55c86', tipos: ['festa', 'vaquinha'] },
+  { id: 'amigo', nome: 'Amigo secreto', cor: '#118f68', tipos: ['amigo'] },
+  { id: 'aniversario', nome: 'Aniversário', cor: '#f55c86', tipos: ['festa', 'vaquinha'] },
   { id: 'boloes', nome: 'Bolões', cor: '#2776df', tipos: [] },
   { id: 'games', nome: 'Games', cor: '#8147c7', tipos: ['jogo'] },
 ];

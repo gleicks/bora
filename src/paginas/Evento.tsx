@@ -9,6 +9,7 @@ import { RAIZ } from '../links.ts';
 import { centavos, diaHora, doCampo, linkWhatsApp, plural, reais } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
+import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
 import { useUsuario } from './Area.tsx';
 import type { DadosTurma } from './Turma.tsx';
@@ -45,7 +46,6 @@ export function Evento() {
   const tipo = e?.modulo;
   useEffect(() => { setModulo(tipo ? moduloDe(tipo) : null); return () => setModulo(null); }, [tipo, setModulo]);
   const [cancelando, setCancelando] = useState(false);
-  const copiar = useCopiar();
   const [repetindo, setRepetindo] = useState(false);
   const confirmar = useConfirmar();
   const { ocupado, executar } = useAcao();
@@ -54,6 +54,7 @@ export function Evento() {
   const comItens = COM_ITENS.includes(e.modulo);
   const vaquinha = e.modulo === 'vaquinha';
   const atual = aba ?? 'pessoas';
+  const entradaAberta = marcado && +new Date(e.em) > Date.now() && !(e.responderAte && +new Date(e.responderAte) < Date.now()) && !e.sorteio.em && !e.contas.fechadasEm;
   const situacao = (status: string, sucesso: string) => executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/situacao`, { status })), sucesso);
   const props = { e, setDados };
   return (
@@ -64,7 +65,8 @@ export function Evento() {
           {marcado && <Link to={`/eventos/${e.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
         </>}
         acoes={<>
-          {e.token && <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${e.titulo}, ${diaHora(e.em)}. Veja quem vai:\n${RAIZ}/e/${e.token}`, 'Link copiado. Cole na conversa da turma.')}><Link2 size={18} aria-hidden /> Copiar link do evento</button>}
+          {e.token && <Compartilhar caminho={`/e/${e.token}`} titulo="Compartilhar o evento" onde={e.campanha ? `n${termos(e.campanha.jogo).o} ${termos(e.campanha.jogo).conjunto}, em todas as datas` : 'neste evento'} url={`/api/eventos/${e.id}/entrada`} aceita={e.aceitaDeFora} aberto={entradaAberta} pronto={setDados}
+            mensagem={`${entradaAberta ? 'Bora? ' : ''}${e.titulo}, ${diaHora(e.em)}${e.local && `, em ${e.local}`}. ${entradaAberta ? 'Entre por aqui:' : 'Veja como ficou:'}`} />}
           {e.meuToken && <Link className={`botao ${e.token ? 'botao-faixa' : 'botao-faixa-cheio'}`} to={`/v/${e.meuToken}`} state={{ app: true, gerir: `/eventos/${e.id}` }}><UserRound size={18} aria-hidden /> Minha página</Link>}
           {marcado && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Encerrar?', texto: 'As respostas e a lista param de mudar. Os pagamentos continuam funcionando, e dá para reabrir.', acao: 'Encerrar' })) void situacao('encerrado', 'Encerrado.'); }}>Encerrar</button>}
           {(e.status === 'encerrado' || (e.status === 'cancelado' && !e.campanha)) && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={() => void situacao('marcado', 'Reaberto.')}>Reabrir</button>}
@@ -140,15 +142,15 @@ function Pessoas({ e, setDados }: Props) {
           {marcado && !e.campanha && <button type="button" className="botao botao-pequeno" onClick={() => setIncluindo(true)}><Plus size={18} aria-hidden /> Convidar</button>}
         </div>
       </div>
-      {!e.convidados.length && <p className="text-lapis">Ninguém na lista ainda. Convide as pessoas da turma para gerar o link de cada uma.</p>}
+      {!e.convidados.length && <p className="text-lapis">Ninguém na lista ainda. {e.token ? 'Toque em Compartilhar para cada um entrar sozinho, ou convide as pessoas da turma.' : 'Convide as pessoas da turma para gerar o link de cada uma.'}</p>}
       <ul className="divide-y divide-linha">
         {[...e.convidados].sort((a, b) => ordem(a) - ordem(b)).map((c) => {
           const chamar = e.status !== 'cancelado' && (e.modulo === 'vaquinha' ? !e.pagamentos.some((p) => p.deId === c.id) : c.resposta === null || (c.noSorteio && !c.viuSorteio) || e.pagamentos.some((p) => p.deId === c.id && p.situacao === 'pendente'));
           return (
             <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
               <div className="min-w-40 flex-1">
-                <button type="button" className="py-1 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => setAberta(c.id)}>{c.nome}</button>
-                <p className="text-lapis empty:hidden">{[e.campanha && papelNoJogo(e.campanha.jogo, c), acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_ITENS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
+                <button type="button" className="-my-1.5 min-h-11 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => setAberta(c.id)}>{c.nome}</button>
+                <p className="text-lapis empty:hidden">{[origem(c), e.campanha && papelNoJogo(e.campanha.jogo, c), acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_ITENS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
                 {c.restricao && <p className="text-[0.9375rem]"><strong>Restrição:</strong> {c.restricao}</p>}
               </div>
               {e.modulo !== 'vaquinha' && <Presenca resposta={c.resposta} />}

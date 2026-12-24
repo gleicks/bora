@@ -1,5 +1,6 @@
 import { LOTERIAS, acertouExtra, contarAcertos, premioEstimado, ratear, type LoteriaId, type Rateio } from '../shared/loterias.ts';
 import type { Consulta, Linha } from './db.ts';
+import { MESMO_TELEFONE } from './pelo-link.ts';
 
 export interface Resultado {
   dezenas: number[];
@@ -24,10 +25,10 @@ export async function carregarBolao(q: Consulta, id: string) {
   const [b] = await q(`SELECT b.*, t.nome AS turma_nome, o.nome AS organizador, t.pix_chave AS turma_chave, t.pix_titular AS turma_titular, t.pix_cidade AS turma_cidade
     FROM boloes b JOIN turmas t ON t.id = b.turma_id LEFT JOIN pessoas o ON o.turma_id = b.turma_id AND o.usuario_id = b.organizador_id WHERE b.id = $1`, [id]);
   if (!b) return null;
-  const participacoes = await q(`SELECT p.*, pe.nome, pe.telefone,
+  const participacoes = await q(`SELECT x.*, p.nome, p.telefone, p.pelo_link, ${MESMO_TELEFONE},
       (SELECT coalesce(json_agg(json_build_object('id', a.id, 'mime', a.mime, 'em', a.criado_em) ORDER BY a.criado_em DESC), '[]')
-       FROM arquivos a WHERE a.participacao_id = p.id) AS comprovantes
-    FROM participacoes p JOIN pessoas pe ON pe.id = p.pessoa_id WHERE p.bolao_id = $1 ORDER BY lower(pe.nome)`, [id]);
+       FROM arquivos a WHERE a.participacao_id = x.id) AS comprovantes
+    FROM participacoes x JOIN pessoas p ON p.id = x.pessoa_id WHERE x.bolao_id = $1 ORDER BY lower(p.nome)`, [id]);
   const jogos = await q('SELECT id, dezenas, extra, preco, apos_sorteio, criado_em FROM jogos WHERE bolao_id = $1 ORDER BY ordem', [id]);
   const bilhetes = await q('SELECT id, mime, apos_sorteio, criado_em FROM arquivos WHERE bolao_id = $1 AND participacao_id IS NULL ORDER BY criado_em', [id]);
   const historico = await q('SELECT autor, texto, em FROM historico WHERE bolao_id = $1 ORDER BY id DESC', [id]);
@@ -57,6 +58,8 @@ export async function carregarBolao(q: Consulta, id: string) {
     turma: b.turma_nome as string,
     organizador: b.organizador as string | null,
     token: b.token as string,
+    /** Aceita quem não é da turma pelo link geral. Nulo é quem ainda não decidiu. */
+    aceitaDeFora: b.aceita_de_fora as boolean | null,
     titulo: b.titulo as string,
     loteria: b.loteria as LoteriaId,
     concurso: b.concurso as number | null,
@@ -87,6 +90,8 @@ export async function carregarBolao(q: Consulta, id: string) {
       token: p.token as string,
       nome: p.nome as string,
       telefone: p.telefone as string,
+      peloLink: p.pelo_link as boolean,
+      mesmoTelefone: p.mesmo_telefone as string | null,
       cotas: p.cotas as number,
       valor: p.cotas * b.valor_cota,
       pagamento: p.pagamento as 'pendente' | 'em_analise' | 'pago',
@@ -105,7 +110,7 @@ export type BolaoCompleto = NonNullable<Awaited<ReturnType<typeof carregarBolao>
 
 /** O que qualquer pessoa com o link vê. Sem telefone, sem chave Pix, sem comprovante e sem links pessoais. */
 export function visaoPublica(b: BolaoCompleto) {
-  const { pix: _pix, pixProprio: _pp, turmaId: _t, id: _id, premioEstimado: _e, participacoes, historico, ...resto } = b;
+  const { pix: _pix, pixProprio: _pp, turmaId: _t, id: _id, premioEstimado: _e, aceitaDeFora: _a, participacoes, historico, ...resto } = b;
   return {
     ...resto,
     organizador: b.organizador && nomePublico(b.organizador),

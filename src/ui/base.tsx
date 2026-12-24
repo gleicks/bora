@@ -25,7 +25,7 @@ export function ProvedorAviso({ children }: { children: ReactNode }) {
   return (
     <ContextoAviso value={mostrar}>
       {children}
-      <div aria-live="polite" ref={caixa} popover="manual" className={`fixed inset-x-4 top-auto bottom-20 mx-auto w-fit max-w-lg rounded-xl px-5 py-3.5 font-semibold text-white shadow-[0_8px_24px_rgb(9_27_54/0.25)] sm:bottom-6 ${aviso ? '' : 'hidden'} ${aviso?.erro ? 'bg-falta' : 'bg-tinta'}`}>
+      <div aria-live="polite" ref={caixa} popover="manual" className={`fixed inset-x-4 top-auto bottom-[calc(5rem+env(safe-area-inset-bottom))] mx-auto w-fit max-w-lg rounded-xl px-5 py-3.5 font-semibold text-white shadow-[0_8px_24px_rgb(9_27_54/0.25)] sm:bottom-6 ${aviso ? '' : 'hidden'} ${aviso?.erro ? 'bg-falta' : 'bg-tinta'}`}>
         {aviso?.texto}
       </div>
     </ContextoAviso>
@@ -104,8 +104,8 @@ export function Dialogo({ titulo, aoFechar, children, largo }: { titulo: string;
     ref.current?.querySelector<HTMLElement>('[data-foco]')?.focus();
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby={id} onClose={aoFechar} className={`max-h-[92dvh] w-[min(calc(100vw-1.5rem),var(--l))] overflow-y-auto rounded-2xl bg-papel p-5 text-tinta sm:p-6 ${largo ? '[--l:46rem]' : '[--l:32rem]'}`}>
-      <div className="mb-4 flex items-start justify-between gap-4">
+    <dialog ref={ref} aria-labelledby={id} onClose={aoFechar} className={`max-h-[92dvh] w-[min(calc(100vw-1.5rem),var(--l))] overflow-y-auto overscroll-contain rounded-2xl bg-papel px-5 pb-5 text-tinta max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-6 ${largo ? '[--l:46rem]' : '[--l:32rem]'}`}>
+      <div className="sticky top-0 z-10 -mx-5 mb-1 flex items-start justify-between gap-4 bg-papel px-5 pt-5 pb-3 sm:-mx-6 sm:px-6 sm:pt-6">
         <h2 id={id} className="pt-1.5 text-xl">{titulo}</h2>
         <button type="button" className="botao-icone -mt-1 -mr-2" aria-label="Fechar janela" onClick={() => ref.current?.close()}><X size={22} /></button>
       </div>
@@ -140,12 +140,13 @@ export function CamposPix({ pix }: { pix?: DadosPix | null }) {
   );
 }
 
-/** Link secreto recém-criado. Só aparece aqui, porque o servidor guarda apenas a conferência dele. */
-export function LinkPronto({ titulo, texto, link, mensagem, aoFechar }: { titulo: string; texto: string; link: string; mensagem: string; aoFechar: () => void }) {
+/** Um link para enviar, com a mensagem pronta para o WhatsApp. */
+export function LinkPronto({ titulo, texto, link, mensagem, aoFechar, children }: { titulo: string; texto: string; link: string; mensagem: string; aoFechar: () => void; children?: ReactNode }) {
   const copiar = useCopiar();
   return (
     <Dialogo titulo={titulo} aoFechar={aoFechar}>
       <p className="mb-4">{texto}</p>
+      {children}
       <Campo rotulo="Link"><input className="campo" readOnly value={link} onFocus={(e) => e.target.select()} /></Campo>
       <div className="mt-5 flex flex-wrap gap-2">
         <a className="botao botao-principal" href={`https://wa.me/?text=${encodeURIComponent(`${mensagem}\n${link}`)}`} target="_blank" rel="noreferrer">Enviar pelo WhatsApp</a>
@@ -169,8 +170,14 @@ export function TrocarLink({ url, de, pronto, icone, texto = 'Trocar link pessoa
 }
 
 export function Abas<T extends string>({ abas, atual, trocar, rotulo }: { abas: { id: T; nome: string; conta?: number }[]; atual: T; trocar: (id: T) => void; rotulo: string }) {
+  // No celular nem todas cabem, então a escolhida vem para o meio.
+  const fila = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const f = fila.current, a = f?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (f && a) f.scrollTo({ left: a.offsetLeft - (f.clientWidth - a.offsetWidth) / 2 });
+  }, [atual]);
   return (
-    <div role="group" aria-label={rotulo} className="flex overflow-x-auto overflow-y-hidden border-b border-linha">
+    <div ref={fila} role="group" aria-label={rotulo} className="fila relative overflow-y-hidden border-b border-linha">
       {abas.map((a) => (
         <button key={a.id} type="button" aria-pressed={a.id === atual} onClick={() => trocar(a.id)}
           className={`relative min-h-12 shrink-0 px-3 font-semibold after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-t-full sm:px-4 sm:after:inset-x-4 ${a.id === atual ? 'text-caneta after:bg-caneta' : 'text-lapis hover:text-tinta'}`}>

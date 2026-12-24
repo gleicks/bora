@@ -8,6 +8,7 @@ import { api, useDados } from '../api.ts';
 import { RAIZ } from '../links.ts';
 import { diaHora, diaLongo, doCampo, hora, linkWhatsApp, paraCampo, plural } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
+import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { Faixa, Local, papelNoJogo } from '../ui/evento.tsx';
 import { EscolherPessoas } from './Evento.tsx';
 import type { DadosTurma } from './Turma.tsx';
@@ -39,7 +40,9 @@ export function Campanha() {
           {ativa && <Link to={`/campanhas/${k.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
         </>}
         acoes={<>
-          {ativa && <button type="button" className="botao botao-faixa-cheio" onClick={() => setMarcando(true)}><Plus size={18} aria-hidden /> {maiuscula(t.encontro)} extra</button>}
+          {(ativa || k.token) && <Compartilhar caminho={k.token && `/e/${k.token}`} titulo={`Compartilhar ${t.o} ${t.conjunto}`} onde={`n${t.este.slice(0, -1)}${t.o} ${t.conjunto}, em todas as datas`} url={`/api/campanhas/${k.id}/entrada`} aceita={k.aceitaDeFora} aberto={ativa} pronto={setDados}
+            mensagem={ativa ? `Bora jogar? ${k.nome}, ${descreverJogo(k.jogo, k.sistema)}${k.local && `, em ${k.local}`}. Entre por aqui:` : `${k.nome}: veja como ficou.`} />}
+          {ativa && <button type="button" className="botao botao-faixa" onClick={() => setMarcando(true)}><Plus size={18} aria-hidden /> {maiuscula(t.encontro)} extra</button>}
           {eu && <Link className="botao botao-faixa" to={`/m/${eu.token}`} state={{ app: true, gerir: `/campanhas/${k.id}` }}><UserRound size={18} aria-hidden /> Minha página</Link>}
           {!ativa && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={() => situacao('ativa', `${Conjunto} reabert${t.o}.`)}>Reabrir {t.conjunto}</button>}
         </>}>
@@ -58,6 +61,7 @@ export function Campanha() {
         <div className="space-y-4">
           {k.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{k.recado}</p></Papel>}
           <Papel><p>{k.minimo ? `A ${t.encontro} acontece com pelo menos ${plural(k.minimo, 'jogador', 'jogadores')}${mestreJoga(k.jogo) ? '' : `, sem contar o ${t.mestre}`}.` : 'Sem mínimo de jogadores definido.'}</p>{k.frequencia !== 'avulsa' && ativa && <p className="mt-2 text-lapis">O BORA mantém as próximas 8 {t.encontros} marcadas.</p>}</Papel>
+          {k.token && <TrocarLink url={`/api/campanhas/${k.id}/novo-link`} de={`d${t.o} ${t.conjunto}`} texto={`Trocar link d${t.o} ${t.conjunto}`} pronto={setDados} className="botao w-full" />}
           {ativa && <button type="button" className="botao botao-perigo w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: `Encerrar ${t.o} ${t.conjunto}?`, texto: `As próximas ${t.encontros} saem da agenda. O ${t.historico.toLowerCase()} continua, e dá para reabrir.`, acao: `Encerrar ${t.conjunto}` })) situacao('encerrada', `${Conjunto} encerrad${t.o}.`); }}>Encerrar {t.conjunto}</button>}
         </div>
       </main>
@@ -73,7 +77,7 @@ function LinhaSessao({ s, k: { minimo, jogo } }: { s: Sessao; k: CampanhaComplet
   return (
     <li><Link to={`/eventos/${s.id}`} className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
       <span className={cancelada ? 'text-lapis' : ''}><span className={`inline-block font-semibold first-letter:uppercase group-hover:text-caneta ${cancelada ? 'line-through' : ''}`}>{diaLongo(s.em)}</span><span className="block text-lapis">às {hora(s.em)}{s.mudada && ', data alterada'}{s.local && `, ${s.local}`}</span></span>
-      <span className="text-right"><strong className="block">{!cancelada && plural(s.jogadoresVao, 'jogador vai', 'jogadores vão')}</strong><span className={`text-[0.9375rem] ${s.mestreVai === 'nao' || cancelada ? 'text-falta' : 'text-lapis'}`}>{nota}</span></span>
+      <span className="sm:text-right"><strong className="block">{!cancelada && plural(s.jogadoresVao, 'jogador vai', 'jogadores vão')}</strong><span className={`text-[0.9375rem] ${s.mestreVai === 'nao' || cancelada ? 'text-falta' : 'text-lapis'}`}>{nota}</span></span>
     </Link></li>
   );
 }
@@ -96,7 +100,7 @@ function Jogadores({ k, setDados }: Props) {
           const link = `${RAIZ}/m/${j.token}`;
           return (
             <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-              <p className="min-w-40 flex-1"><span className="text-lg leading-tight font-semibold">{j.nome}</span><span className="block text-lapis empty:hidden">{papelNoJogo(k.jogo, j)}</span></p>
+              <p className="min-w-40 flex-1"><span className="text-lg leading-tight font-semibold">{j.nome}</span><span className="block text-lapis empty:hidden">{[origem(j), papelNoJogo(k.jogo, j)].filter(Boolean).join('. ')}</span></p>
               <div className="flex gap-2">
                 {j.telefone && <a className="botao botao-pequeno" target="_blank" rel="noreferrer" aria-label={`Chamar ${j.nome} no WhatsApp`} href={linkWhatsApp(j.telefone, `Oi, ${j.nome.split(' ')[0]}! Confirme as próximas ${t.encontros} de ${k.nome}:\n${link}\n\nEste link é só seu.`)}><MessageCircle size={18} aria-hidden /> Chamar</a>}
                 <button type="button" className="botao-icone" aria-label={`Copiar link de ${j.nome}`} onClick={() => void copiar(link, 'Link pessoal copiado. Envie só para esta pessoa.')}><Link2 size={18} /></button>

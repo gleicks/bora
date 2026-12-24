@@ -7,6 +7,7 @@ import { nomePublico } from './boloes.ts';
 import { carregarCampanha, visaoJogador } from './campanhas.ts';
 import { decifrar } from './cofre.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
+import { acharEvento, verEntrada } from './entrada.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar, carregarEvento, COM_ITENS, incluirDespesa, mudarPagamento, removerDespesa, travarEvento, visaoConvidado, visaoGeral } from './eventos.ts';
 import { responder, type CorpoPresenca } from './presenca.ts';
@@ -26,9 +27,10 @@ export async function rotasConvidados(app: FastifyInstance, { db, modulos }: { d
   const ligado = (modulo: string) => modulos.includes(moduloDe(modulo as any));
 
   app.get<T>('/api/publico/evento/:token', { schema: { params } }, async (req) => {
-    const [e] = await db.q('SELECT id, turma_id, modulo FROM eventos WHERE token = $1', [req.params.token]);
+    const e = await acharEvento(db.q, req.params.token);
     if (!e || !ligado(e.modulo)) throw naoEncontrado('Evento');
-    return visaoGeral(await db.turma(e.turma_id, (q) => carregarEvento(q, e.id)));
+    const u = await lerSessao(db, req);
+    return db.turma(e.turmaId, async (q) => ({ ...visaoGeral(await carregarEvento(q, e.id)), entrada: await verEntrada(q, e.onde, u?.id) }));
   });
 
   interface Quem { id: string; eventoId: string; turmaId: string; pessoaId: string; nome: string; usuarioId: string | null; homenageado: boolean; olhaHomenageado: boolean; logado: boolean }

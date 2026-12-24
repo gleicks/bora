@@ -22,6 +22,7 @@ import { rotasConvidados } from './rotas-convidados.ts';
 import { rotasConvites } from './rotas-convites.ts';
 import { rotasEventos } from './rotas-eventos.ts';
 import { rotasPublicas } from './rotas-publicas.ts';
+import { rotasEntrada } from './rotas-entrada.ts';
 import { rotasTurmas } from './rotas-turmas.ts';
 
 declare module 'fastify' {
@@ -135,6 +136,7 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
   await app.register(rotasEventos, { db, modulos });
   await app.register(rotasCampanhas, { db, modulos });
   await app.register(rotasConvidados, { db, modulos });
+  await app.register(rotasEntrada, { db, modo, modulos });
   // Desligado, o módulo Bolões não tem nem rotas nem links.
   if (modulos.includes('boloes')) {
     await app.register(rotasBoloes, { db, buscar });

@@ -7,6 +7,7 @@ import { carregarBolao, nomePublico, registrar, type Resultado } from './boloes.
 import type { BuscarCaixa } from './caixa.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado, validar } from './erros.ts';
+import { limparDeFora } from './pelo-link.ts';
 import { camposPix, idUuid, pix, texto, type CorpoPix } from './rotas-turmas.ts';
 
 const inteiro = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
@@ -155,6 +156,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
         UNION ALL SELECT 1 FROM historico WHERE bolao_id = $1 AND (texto LIKE 'Confirmou o pagamento%' OR texto LIKE 'Fechou o bolão%') LIMIT 1`, [b.id]);
       if (uso || b.status !== 'aberto') throw new Aviso('Este bolão já teve pagamentos ou foi fechado. Cancele em vez de excluir, para o registro continuar disponível.', 409);
       await q('DELETE FROM boloes WHERE id = $1', [b.id]);
+      await limparDeFora(q);
     });
     return { ok: true };
   });
@@ -259,6 +261,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       if (p.pagamento !== 'pendente') throw new Aviso('Esta pessoa já enviou pagamento. Desfaça o pagamento antes de remover.', 409);
       await q('DELETE FROM participacoes WHERE id = $1', [p.id]);
       await registrar(q, bolao.id, req.usuario.nome, `Removeu ${nome} do bolão.`);
+      await limparDeFora(q);
     });
   });
 

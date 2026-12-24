@@ -62,7 +62,7 @@ function Conteudo({ modulo }: { modulo: string | undefined }) {
     ...(games ? [] : [{ id: 'passados' as const, nome: 'Já passaram', conta: passados.length }]),
   ];
   return (
-    <main className="mx-auto max-w-6xl space-y-5 px-4 py-8">
+    <main className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:py-8">
       <TopoModulo modulo={info.id}>{dados.turmas.length > 0 && info.tipos.map((t) => <BotaoNovo key={t} turmas={dados.turmas} texto={jogo ? novoJogo(jogo) : EVENTOS[t].novo} destino={`novo/${t}${jogo ? `?jogo=${jogo}` : ''}`} />)}</TopoModulo>
       {games && <EscolherJogo atual={jogo} trocar={(j) => setBusca(j ? { jogo: j } : {}, { replace: true })} />}
       {!dados.turmas.length ? <SemTurma /> : (
@@ -90,11 +90,11 @@ function EscolherJogo({ atual, trocar }: { atual: Jogo | null; trocar: (j: Jogo 
   const Todos = ICONES_MODULOS.games;
   const opcoes = [{ id: null, nome: 'Todos', Icone: Todos }, ...IDS_JOGOS.map((id) => ({ id, nome: JOGOS[id].nome, Icone: ICONES_JOGOS[id] }))];
   return (
-    <div role="group" aria-label="Escolha o jogo" className="grid grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))] gap-2">
+    <div role="group" aria-label="Escolha o jogo" className="fila gap-2 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))]">
       {opcoes.map(({ id, nome, Icone }) => (
         <button key={nome} type="button" aria-pressed={id === atual} onClick={() => trocar(id)} style={{ '--modulo': EVENTOS.jogo.cor } as CSSProperties}
-          className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border px-2 text-center font-semibold transition-colors ${id === atual ? 'border-(--modulo) bg-(--modulo) text-white' : 'border-linha bg-papel text-(--modulo) hover:border-(--modulo)'}`}>
-          <Icone size={26} aria-hidden />{nome}
+          className={`flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 sm:min-h-20 sm:flex-col sm:px-2 text-center font-semibold transition-colors ${id === atual ? 'border-(--modulo) bg-(--modulo) text-white' : 'border-linha bg-papel text-(--modulo) hover:border-(--modulo)'}`}>
+          <Icone aria-hidden className="size-5 sm:size-6.5" />{nome}
         </button>
       ))}
     </div>

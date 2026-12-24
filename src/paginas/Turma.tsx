@@ -12,9 +12,11 @@ import { useUsuario } from './Area.tsx';
 import type { Resumo } from './Boloes.tsx';
 
 /** Contato e observação só chegam para quem administra. */
-interface Pessoa { id: string; nome: string; papel: 'admin' | 'membro'; ativo: boolean; temConta: boolean; telefone?: string; email?: string; observacao?: string; boloes?: number; eventos?: number; nascDia: number | null; nascMes: number | null; nascAno: number | null }
+interface Pessoa { id: string; nome: string; papel: 'admin' | 'membro'; ativo: boolean; temConta: boolean; telefone?: string; email?: string; observacao?: string; peloLink?: boolean; boloes?: number; eventos?: number; nascDia: number | null; nascMes: number | null; nascAno: number | null }
 export interface DadosTurma {
   id: string; nome: string; descricao: string; admin: boolean; criador: boolean; minhaPessoaId: string; temPix: boolean; pix: DadosPix | null;
+  /** Quem entrou em um evento pelo link e quer fazer parte da turma. Só para quem administra. */
+  pedidos: { pessoaId: string; nome: string; telefone: string; conta: string; email: string }[];
   pessoas: Pessoa[]; boloes: Resumo[]; eventos: ResumoEvento[]; campanhas: CampanhaResumo[]; convites: { id: string; convidadoPor: string; expiraEm: string; para: string | null }[];
 }
 type Aba = 'eventos' | 'pessoas' | 'dados';
@@ -47,6 +49,7 @@ export function Turma() {
     setConvite({ token, ...(p ? { para: p.nome } : {}) });
     await recarregar();
   });
+  const responder = (pessoaId: string, aceitar: boolean, sucesso: string) => void executar(async () => { await api('POST', `/api/pessoas/${pessoaId}/pedido`, { aceitar }); await recarregar(); }, sucesso);
   const novo = <Link to={`/turmas/${g.id}/novo`} className="botao botao-principal"><Plus size={18} aria-hidden /> Bora marcar</Link>;
   return (
     <>
@@ -60,6 +63,23 @@ export function Turma() {
           proximo, urgentes,
           { nome: 'Pix da turma', valor: g.temPix ? 'Cadastrado' : 'Sem chave', detalhe: g.pix?.pixChave ? g.pix.pixTitular : !g.temPix && g.admin && 'Cadastre em Dados e Pix' },
         ]} />
+        {g.pedidos.length > 0 && (
+          <Papel className="border-2! border-caneta!">
+            <h2 className="text-xl">{g.pedidos.length === 1 ? 'Um pedido para entrar na turma' : `${g.pedidos.length} pedidos para entrar na turma`}</h2>
+            <p className="text-lapis">Quem for aprovado vê a agenda e o nome de todos, e pode criar eventos.</p>
+            <ul className="mt-2 divide-y divide-linha">
+              {g.pedidos.map((p) => (
+                <li key={p.pessoaId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0"><p className="font-semibold">{p.nome}</p><p className="text-lapis [overflow-wrap:anywhere]">{telefone(p.telefone)}. Conta de {p.conta}, {p.email}</p></div>
+                  <div className="flex gap-2">
+                    <button type="button" className="botao botao-pequeno" disabled={ocupado} aria-label={`Recusar ${p.nome}`} onClick={() => responder(p.pessoaId, false, 'Pedido recusado.')}>Recusar</button>
+                    <button type="button" className="botao botao-pequeno botao-principal" disabled={ocupado} aria-label={`Aprovar ${p.nome}`} onClick={() => responder(p.pessoaId, true, `${p.nome} entrou na turma.`)}>Aprovar</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Papel>
+        )}
         <Abas rotulo="Seções da turma" atual={atual} trocar={setAba} abas={[
           { id: 'eventos', nome: 'Eventos', conta: quantos },
           { id: 'pessoas', nome: 'Pessoas', conta: g.pessoas.length },
@@ -74,7 +94,7 @@ export function Turma() {
               {passados.length > 0 && <section><h2 className="mb-3 text-xl">Já passaram</h2><TabelaMarcados rotulo="Eventos que já passaram" itens={passados} geral /></section>}
             </div>
           )
-          : <Papel><p className="mb-4">Esta turma ainda não tem eventos. Marque o primeiro, e as pessoas ativas já entram na lista.</p>{novo}</Papel>)}
+          : <Papel><p className="mb-4">Esta turma ainda não tem eventos. Marque o primeiro e compartilhe o link.</p>{novo}</Papel>)}
 
         {atual === 'pessoas' && (
           <>
@@ -89,12 +109,12 @@ export function Turma() {
             </div>
             {g.admin && g.pessoas.length < 2 && <p className="nota"><strong>Incluir contatos</strong> serve para quem só vai participar, pelo link e sem conta. <strong>Convidar</strong> é para quem também quer ver a agenda e criar eventos.</p>}
             <Tabela rotulo="Pessoas da turma" itens={g.pessoas} chave={(p) => p.id} apagado={(p) => !p.ativo} colunas={[
-              { titulo: 'Nome', classe: 'lg:w-[30%]', celula: (p) => <NomeLinha titulo={`${p.nome}${p.id === g.minhaPessoaId ? ' (você)' : ''}`} abaixo={[!p.ativo && 'Inativo', p.observacao].filter(Boolean).join('. ')} /> },
-              { titulo: 'Papel', celula: (p) => (p.papel === 'admin' ? 'Administra' : p.temConta ? 'Membro' : 'Convidado, sem conta') },
-              ...(g.admin ? [{ titulo: 'Contato', celula: (p: Pessoa) => (p.telefone || p.email) && <>{p.telefone && <span className="block whitespace-nowrap">{telefone(p.telefone)}</span>}{p.email && <span className="block text-lapis">{p.email}</span>}</> }] : []),
-              ...(usuario.modulos.includes('aniversario') ? [{ titulo: 'Aniversário', celula: (p: Pessoa) => p.nascDia && p.nascMes && dataCurta(p) }] : []),
-              ...(g.admin ? [{ titulo: 'Participações', celula: (p: Pessoa) => (p.boloes ?? 0) + (p.eventos ?? 0) }] : []),
-              { titulo: 'Ações', acoes: true, classe: 'lg:text-right', celula: (p) => (g.admin ? <button type="button" className="botao botao-pequeno" onClick={() => setEditando(p)} aria-label={`Editar ${p.nome}`}>Editar</button>
+              { titulo: 'Nome', classe: 'lg:w-[30%]', celular: 'max-lg:self-center', celula: (p) => <NomeLinha titulo={`${p.nome}${p.id === g.minhaPessoaId ? ' (você)' : ''}`} abaixo={[!p.ativo && !p.peloLink && 'Inativo', p.observacao].filter(Boolean).join('. ')} /> },
+              { titulo: 'Papel', celular: 'max-lg:order-1 max-lg:col-span-2 max-lg:text-lapis', celula: (p) => (p.papel === 'admin' ? 'Administra' : p.temConta ? 'Membro' : p.peloLink ? 'De fora, entrou pelo link' : 'Convidado, sem conta') },
+              ...(g.admin ? [{ titulo: 'Contato', celular: 'max-lg:order-1 max-lg:col-span-2', celula: (p: Pessoa) => (p.telefone || p.email) && <>{p.telefone && <span className="block whitespace-nowrap">{telefone(p.telefone)}</span>}{p.email && <span className="block text-lapis">{p.email}</span>}</> }] : []),
+              ...(usuario.modulos.includes('aniversario') ? [{ titulo: 'Aniversário', celular: 'max-lg:order-1 max-lg:col-span-2 max-lg:text-lapis', celula: (p: Pessoa) => p.nascDia && p.nascMes && <><span className="lg:hidden">Aniversário em </span>{dataCurta(p)}</> }] : []),
+              ...(g.admin ? [{ titulo: 'Participações', celular: false as const, celula: (p: Pessoa) => (p.boloes ?? 0) + (p.eventos ?? 0) }] : []),
+              { titulo: 'Ações', acoes: true, classe: 'lg:text-right', celular: 'max-lg:col-start-2', celula: (p) => (g.admin ? <button type="button" className="botao botao-pequeno" onClick={() => setEditando(p)} aria-label={`Editar ${p.nome}`}>Editar</button>
                 : p.id === g.minhaPessoaId && usuario.modulos.includes('aniversario') && <button type="button" className="botao botao-pequeno" onClick={() => setMeuNiver(true)}>{p.nascDia ? 'Mudar aniversário' : 'Informar aniversário'}</button>) },
             ]} />
             {g.convites.length > 0 && (

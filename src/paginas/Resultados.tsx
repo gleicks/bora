@@ -55,7 +55,7 @@ export function CartaoResultado({ loteria, resultado: r }: ItemResultado) {
 export function Resultados() {
   const { dados, erro, recarregar } = useDados<ItemResultado[]>('/api/loterias');
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
+    <main className="mx-auto max-w-6xl px-4 py-5 sm:py-8">
       <h1 className="text-3xl">Resultados</h1>
       <p className="mt-1 mb-6 text-lapis">Último concurso de cada loteria.</p>
       {!dados ? <Carregando erro={erro} tentar={recarregar} />
@@ -108,14 +108,14 @@ function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
         {!r ? <Carregando erro={erro} tentar={recarregar} /> : (
           <Papel>
             <h2 className="mb-3 text-xl">Premiação</h2>
-            <table className="w-full text-left">
-              <thead className="text-[0.9375rem] text-lapis"><tr><th className="py-2 font-medium">Faixa</th><th className="py-2 text-right font-medium">Ganhadores</th><th className="py-2 text-right font-medium">Prêmio de cada um</th></tr></thead>
+            <table className="w-full text-left max-[359px]:text-sm">
+              <thead className="text-[0.9375rem] text-lapis max-[359px]:text-[0.8125rem]"><tr><th className="py-2 font-medium">Faixa</th><th className="py-2 text-right font-medium">Ganhadores</th><th className="py-2 text-right font-medium">Prêmio de cada um</th></tr></thead>
               <tbody className="divide-y divide-linha border-t border-linha">
                 {r.faixas.map((f, i) => (
                   <tr key={i}>
                     <td className="py-3 pr-3 font-semibold">{f.nome}{r.dezenas2 && <span className="block text-[0.9375rem] font-normal text-lapis">{f.sorteio === 1 ? 'Primeiro sorteio' : 'Segundo sorteio'}</span>}</td>
                     <td className="py-3 text-right">{f.ganhadores.toLocaleString('pt-BR')}</td>
-                    <td className="py-3 pl-3 text-right whitespace-nowrap">{f.ganhadores ? reais(f.valor) : 'Sem ganhador'}</td>
+                    <td className={`py-3 pl-3 text-right max-[359px]:pl-2 ${f.ganhadores ? 'whitespace-nowrap' : ''}`}>{f.ganhadores ? reais(f.valor) : 'Sem ganhador'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -92,6 +92,9 @@ const SQL_BOLOES = `SELECT x.*, CASE WHEN x.gere THEN x.analise END AS "emAnalis
   FROM boloes b JOIN turmas t ON t.id = b.turma_id JOIN pessoas m ON m.turma_id = t.id AND m.usuario_id = $1
   LEFT JOIN participacoes eu ON eu.bolao_id = b.id AND eu.pessoa_id = m.id) x`;
 
+/** Por onde um membro entra no jogo: o link geral dele ou o da próxima data. */
+const LINK_DO_JOGO = `coalesce(k.token, (SELECT e.token FROM eventos e WHERE e.campanha_id = k.id AND e.status = 'marcado' AND e.em > now() ORDER BY e.em LIMIT 1)) AS token`;
+
 export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: { db: Banco; modo: Modo; modulos: Modulo[] }) {
   app.addHook('preParsing', exigirLogin(db));
   type Id = { Params: { id: string } };
@@ -110,7 +113,7 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
   app.get('/api/inicio', async (req) => ({
     boloes: comBoloes ? await db.q(`${SQL_BOLOES} ORDER BY "sorteioEm"`, [req.usuario.id]) : [],
     eventos: await listarEventos(db.q, req.usuario.id, tipos),
-    campanhas: modulos.includes('games') ? await db.q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, t.nome AS turma, j.token AS "meuToken",
+    campanhas: modulos.includes('games') ? await db.q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, ${LINK_DO_JOGO}, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, t.nome AS turma, j.token AS "meuToken",
         (m.papel = 'admin' OR k.organizador_id = $1 OR k.mestre_id = m.id) AS gere,
         (SELECT count(*) FROM campanha_jogadores x WHERE x.campanha_id = k.id) AS jogadores
       FROM campanhas k JOIN turmas t ON t.id = k.turma_id JOIN pessoas m ON m.turma_id = t.id AND m.usuario_id = $1
@@ -118,6 +121,7 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
     aniversarios: await aniversarios(req.usuario.id),
     turmas: await db.q(`SELECT t.id, t.nome, t.descricao, m.papel, t.pix_chave IS NOT NULL AS "temPix",
         (SELECT count(*) FROM pessoas p WHERE p.turma_id = t.id AND p.ativo) AS pessoas,
+        CASE WHEN m.papel = 'admin' THEN (SELECT count(*) FROM pessoas p WHERE p.turma_id = t.id AND p.pediu_id IS NOT NULL) ELSE 0 END AS pedidos,
         ${comBoloes ? '(SELECT count(*) FROM boloes b WHERE b.turma_id = t.id)' : '0'} AS boloes
       FROM turmas t JOIN pessoas m ON m.turma_id = t.id AND m.usuario_id = $1 ORDER BY lower(t.nome)`, [req.usuario.id]),
   }));
@@ -140,22 +144,24 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
 
   app.get<Id>('/api/turmas/:id', { schema: { params: idUuid } }, async (req) => {
     const a = await acessar(db, req.usuario.id, { turma: req.params.id });
+    // Lido por fora, porque dentro da turma o banco não mostra as contas.
+    const pedidos = a.admin ? await db.q(`SELECT p.id AS "pessoaId", p.nome, p.telefone, u.nome AS conta, u.email FROM pessoas p JOIN usuarios u ON u.id = p.pediu_id WHERE p.turma_id = $1 ORDER BY lower(p.nome)`, [a.turmaId]) : [];
     return db.turma(a.turmaId, async (q) => {
       const [t] = await q('SELECT * FROM turmas');
       // Telefone, e-mail, observação e Pix só vão para quem administra.
       const pessoas = await q(`SELECT p.id, p.nome, p.papel, p.ativo, p.usuario_id IS NOT NULL AS "temConta", p.nasc_dia AS "nascDia", p.nasc_mes AS "nascMes",
             CASE WHEN $1::boolean OR p.id = $2 THEN p.nasc_ano END AS "nascAno"
-          ${a.admin ? `, p.telefone, p.email, p.observacao, (SELECT count(*) FROM participacoes x WHERE x.pessoa_id = p.id) AS boloes,
+          ${a.admin ? `, p.telefone, p.email, p.observacao, p.pelo_link AS "peloLink", (SELECT count(*) FROM participacoes x WHERE x.pessoa_id = p.id) AS boloes,
             (SELECT count(*) FROM convidados c JOIN eventos e ON e.id = c.evento_id WHERE c.pessoa_id = p.id AND e.campanha_id IS NULL AND (e.modulo <> 'vaquinha' OR e.homenageado_id <> $2)) + (SELECT count(*) FROM campanha_jogadores j WHERE j.pessoa_id = p.id) AS eventos` : ''}
         FROM pessoas p ${a.admin ? '' : 'WHERE p.ativo OR p.usuario_id IS NOT NULL'} ORDER BY p.ativo DESC, lower(p.nome)`, [a.admin, a.pessoaId]);
       return {
         id: t!.id, nome: t!.nome, descricao: t!.descricao, admin: a.admin, criador: t!.criador_id === req.usuario.id, minhaPessoaId: a.pessoaId,
         temPix: Boolean(t!.pix_chave),
         pix: a.admin ? { pixTipo: t!.pix_tipo ?? '', pixChave: t!.pix_chave ?? '', pixTitular: t!.pix_titular, pixCidade: t!.pix_cidade } : null,
-        pessoas,
+        pessoas, pedidos,
         boloes: comBoloes ? await q(`${SQL_BOLOES} ORDER BY "sorteioEm" DESC`, [req.usuario.id]) : [],
         eventos: await listarEventos(q, req.usuario.id, tipos),
-        campanhas: modulos.includes('games') ? await q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, j.token AS "meuToken", ($1::boolean OR k.organizador_id = $2 OR k.mestre_id = $3) AS gere,
+        campanhas: modulos.includes('games') ? await q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, ${LINK_DO_JOGO}, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, j.token AS "meuToken", ($1::boolean OR k.organizador_id = $2 OR k.mestre_id = $3) AS gere,
             (SELECT count(*) FROM campanha_jogadores x WHERE x.campanha_id = k.id) AS jogadores
           FROM campanhas k LEFT JOIN campanha_jogadores j ON j.campanha_id = k.id AND j.pessoa_id = $3 ORDER BY k.status, lower(k.nome)`, [a.admin, req.usuario.id, a.pessoaId]) : [],
         convites: a.admin ? await q(`SELECT c.id, c.convidado_por AS "convidadoPor", c.expira_em AS "expiraEm", p.nome AS para
@@ -218,7 +224,7 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
       const [atual] = await q('SELECT ativo, usuario_id FROM pessoas WHERE id = $1 FOR UPDATE', [req.params.id]);
       const ativo = p.ativo ?? atual!.ativo;
       if (ativo && !atual!.ativo && !atual!.usuario_id) await exigirVaga(q, modo, a.turmaId, 1);
-      await q('UPDATE pessoas SET nome = $2, telefone = $3, email = $4, observacao = $5, ativo = $6 WHERE id = $1',
+      await q('UPDATE pessoas SET nome = $2, telefone = $3, email = $4, observacao = $5, ativo = $6, pelo_link = pelo_link AND NOT $6 WHERE id = $1',
         [req.params.id, nomeLimpo(p.nome), telefoneLimpo(p.telefone), p.email?.trim() ?? '', p.observacao?.trim() ?? '', ativo]);
     });
     return { ok: true };

@@ -37,7 +37,7 @@ function Formulario({ b, turma }: { b?: BolaoCompleto; turma?: DadosTurma }) {
   const [f, setF] = useState({
     titulo: b?.titulo ?? '', loteria: b?.loteria ?? ('megasena' as LoteriaId), concurso: b?.concurso ? String(b.concurso) : '',
     sorteio: b ? paraCampo(b.sorteioEm) : '', pagar: b ? paraCampo(b.pagarAte) : '',
-    cota: b ? valorCampo(b.valorCota) : '', custos: b?.outrosCustos ? valorCampo(b.outrosCustos) : '', recado: b?.recado ?? '', todos: true,
+    cota: b ? valorCampo(b.valorCota) : '', custos: b?.outrosCustos ? valorCampo(b.outrosCustos) : '', recado: b?.recado ?? '', todos: false,
   });
   const [outroPix, setOutroPix] = useState(Boolean(b?.pixProprio));
   const mudar = (m: Partial<typeof f>) => setF((x) => ({ ...x, ...m }));
@@ -123,7 +123,7 @@ function Formulario({ b, turma }: { b?: BolaoCompleto; turma?: DadosTurma }) {
             {outroPix ? <CamposPix pix={b?.pixProprio} /> : <p className="text-lapis">{turma ? (turma.temPix ? 'Sem marcar, vale a chave Pix da turma.' : 'A turma está sem chave Pix. Marque para informar a sua.') : 'Sem marcar, vale a chave Pix da turma, se houver.'}</p>}
           </div>
           {!b && ativos > 0 && (
-            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={f.todos} onChange={(e) => mudar({ todos: e.target.checked })} /> {ativos === 1 ? 'Incluir a pessoa ativa' : `Incluir as ${ativos} pessoas ativas`} da turma com 1 cota</label>
+            <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={f.todos} onChange={(e) => mudar({ todos: e.target.checked })} /> {ativos === 1 ? 'Incluir a pessoa ativa' : `Incluir as ${ativos} pessoas ativas`} da turma com 1 cota. Sem isso, cada um entra pelo link se quiser</label>
           )}
           <button className="botao botao-principal w-full" disabled={ocupado}>{b ? 'Salvar bolão' : 'Criar bolão'}</button>
         </form>

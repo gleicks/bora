@@ -13,14 +13,15 @@ import { idUuid, nomeLimpo } from './rotas-turmas.ts';
 const MAX_PENDENTES = 50;
 const texto = (max: number, minLength = 1) => ({ type: 'string', minLength, maxLength: max });
 
+export async function exigirEspaco(db: Banco) {
+  const [n] = await db.q('SELECT count(*) AS n FROM usuarios WHERE NOT aprovado');
+  if (n!.n >= MAX_PENDENTES) throw new Aviso('Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.', 429);
+}
+
 /** Cadastro pela tela de entrada, aprovação pelo dono e entrada com o Google. */
 export async function rotasContas(app: FastifyInstance, { db, modo, seguro, google }: { db: Banco; modo: Modo; seguro: boolean; google: ConfigGoogle | null }) {
   const preParsing = exigirLogin(db);
   const exigirPrivado = () => { if (modo !== 'privado') throw new Aviso('O cadastro não está aberto neste servidor.', 403); };
-  const exigirEspaco = async () => {
-    const [n] = await db.q('SELECT count(*) AS n FROM usuarios WHERE NOT aprovado');
-    if (n!.n >= MAX_PENDENTES) throw new Aviso('Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.', 429);
-  };
 
   app.get('/api/publico/entrada', async () => ({ google: Boolean(google), cadastro: modo === 'privado' }));
 
@@ -36,7 +37,7 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
   }, async (req) => {
     exigirPrivado();
     const nome = nomeLimpo(req.body.nome);
-    await exigirEspaco();
+    await exigirEspaco(db);
     await db.q('INSERT INTO usuarios (nome, email, senha_hash, aprovado) VALUES ($1, $2, $3, false) ON CONFLICT (email) DO NOTHING', [nome, req.body.email.trim().toLowerCase(), await gerarHash(req.body.senha)]);
     return { ok: true };
   });
@@ -135,7 +136,7 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
     }
     if (!u) {
       if (modo !== 'privado') return avisar('fechado');
-      try { await exigirEspaco(); } catch { return avisar('cheio'); }
+      try { await exigirEspaco(db); } catch { return avisar('cheio'); }
       u = await gravar(db.q, g, false);
     }
     if (!u.aprovado) return avisar('pendente');

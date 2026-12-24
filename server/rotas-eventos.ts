@@ -9,6 +9,7 @@ import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar, carregarEvento, COM_ITENS, fecharContas, incluirDespesa, mudarPagamento, reabrirContas, removerDespesa, travarEvento, visaoGestao, type DadosEvento } from './eventos.ts';
 import { convidarPessoas, removerConvidado, responder, type CorpoPresenca } from './presenca.ts';
+import { limparDeFora } from './pelo-link.ts';
 import { camposPix, idUuid, pix, texto, type CorpoPix } from './rotas-turmas.ts';
 import { chaveSorteio, desfazerSorteio, sortearEvento } from './sorteio.ts';
 
@@ -140,6 +141,7 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
       const [uso] = await q(`SELECT 1 FROM despesas WHERE evento_id = $1 UNION ALL SELECT 1 FROM pagamentos WHERE evento_id = $1 LIMIT 1`, [e.id]);
       if (uso || e.sorteio_num) throw new Aviso('Este evento já tem gastos, pagamentos ou sorteio. Cancele em vez de excluir, para o registro continuar disponível.', 409);
       await q('DELETE FROM eventos WHERE id = $1', [e.id]);
+      await limparDeFora(q);
     });
     return { ok: true };
   });

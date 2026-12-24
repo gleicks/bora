@@ -3,6 +3,7 @@ import { descreverRegra, proximasDatas, SESSOES_FUTURAS, type Frequencia } from 
 import { novoToken } from './auth.ts';
 import { nomePublico } from './boloes.ts';
 import type { Banco, Consulta } from './db.ts';
+import { MESMO_TELEFONE } from './pelo-link.ts';
 import { naoEncontrado } from './erros.ts';
 import { anotar, type Resposta } from './eventos.ts';
 
@@ -16,6 +17,18 @@ export async function criarSessao(q: Consulta, campanhaId: string, em: Date, pre
   const [k] = await q('SELECT jogo FROM campanhas WHERE id = $1', [campanhaId]);
   await anotar(q, e!.id, autor, `Marcou a ${termos(k!.jogo).encontro}.`);
   return e!.id;
+}
+
+/** Inclui na campanha e em todas as sessões que ainda vão acontecer. Quem já está é ignorado. */
+export async function incluirNaCampanha(q: Consulta, campanhaId: string, pessoaIds: string[]) {
+  const pessoas = await q('SELECT id FROM pessoas WHERE id = ANY($1::uuid[]) AND id NOT IN (SELECT pessoa_id FROM campanha_jogadores WHERE campanha_id = $2)', [pessoaIds, campanhaId]);
+  for (const p of pessoas) {
+    await q('INSERT INTO campanha_jogadores (campanha_id, pessoa_id, token) VALUES ($1, $2, $3)', [campanhaId, p.id, novoToken()]);
+    for (const e of await q(`SELECT id FROM eventos WHERE campanha_id = $1 AND status = 'marcado' AND em > now()`, [campanhaId])) {
+      await q('INSERT INTO convidados (evento_id, pessoa_id, token) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [e.id, p.id, novoToken()]);
+    }
+  }
+  return pessoas.length;
 }
 
 /** Mantém as próximas oito sessões criadas. Repetir a chamada não duplica nada. */
@@ -46,7 +59,7 @@ export async function carregarCampanha(q: Consulta, id: string, minhaPessoaId: s
     LEFT JOIN pessoas o ON o.turma_id = k.turma_id AND o.usuario_id = k.organizador_id WHERE k.id = $1`, [id]);
   if (!k) throw naoEncontrado('Grupo de jogo');
   const jogo = k.jogo as Jogo;
-  const jogadores = await q(`SELECT j.id, j.pessoa_id, j.token, j.personagem, p.nome, p.telefone FROM campanha_jogadores j JOIN pessoas p ON p.id = j.pessoa_id WHERE j.campanha_id = $1 ORDER BY lower(p.nome)`, [id]);
+  const jogadores = await q(`SELECT j.id, j.pessoa_id, j.token, j.personagem, p.nome, p.telefone, p.pelo_link, ${MESMO_TELEFONE} FROM campanha_jogadores j JOIN pessoas p ON p.id = j.pessoa_id WHERE j.campanha_id = $1 ORDER BY lower(p.nome)`, [id]);
   const sessoes = await q(`SELECT e.id, e.em, e.local, e.mapa, e.recado, e.status, e.resumo, e.token, e.previsto_em IS NOT NULL AND e.previsto_em <> e.em AS mudada,
       (SELECT coalesce(json_agg(json_build_object('pessoaId', c.pessoa_id, 'nome', p.nome, 'resposta', c.resposta) ORDER BY lower(p.nome)), '[]') FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id WHERE c.evento_id = e.id) AS presencas
     FROM eventos e WHERE e.campanha_id = $1 ORDER BY e.em`, [id]);
@@ -54,7 +67,9 @@ export async function carregarCampanha(q: Consulta, id: string, minhaPessoaId: s
     minhaPessoaId, id: k.id as string, turmaId: k.turma_id as string, turma: k.turma as string, nome: k.nome as string, jogo, sistema: k.sistema as string, local: k.local as string, mapa: k.mapa as string, recado: k.recado as string,
     mestreId: k.mestre_id as string, mestre: k.mestre as string, organizador: k.organizador as string | null, inicio: k.inicio as Date, frequencia: k.frequencia as Frequencia,
     regra: descreverRegra(new Date(k.inicio), k.frequencia), minimo: k.minimo as number, status: k.status as 'ativa' | 'encerrada',
-    jogadores: jogadores.map((j) => ({ id: j.id as string, pessoaId: j.pessoa_id as string, token: j.token as string, nome: j.nome as string, telefone: j.telefone as string, personagem: j.personagem as string, mestre: j.pessoa_id === k.mestre_id })),
+    /** Link geral, criado na primeira vez que alguém compartilha. */
+    token: k.token as string | null, aceitaDeFora: k.aceita_de_fora as boolean | null,
+    jogadores: jogadores.map((j) => ({ id: j.id as string, pessoaId: j.pessoa_id as string, token: j.token as string, nome: j.nome as string, telefone: j.telefone as string, personagem: j.personagem as string, mestre: j.pessoa_id === k.mestre_id, peloLink: j.pelo_link as boolean, mesmoTelefone: j.mesmo_telefone as string | null })),
     sessoes: sessoes.map((s) => {
       const presencas = s.presencas as { pessoaId: string; nome: string; resposta: Resposta | null }[];
       return {

@@ -2,13 +2,16 @@ import { ArrowLeft, Copy, Gift, Plus, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
+import type { Entrada } from '../../server/entrada.ts';
 import type { EventoConvidado, EventoGeral } from '../../server/eventos.ts';
+import { termos } from '../../shared/jogos.ts';
 import { CATEGORIAS } from '../../shared/modulos.ts';
 import { pixCopiaECola } from '../../shared/pix.ts';
 import { api, ErroApi, useDados } from '../api.ts';
 import { centavos, diaHora, plural, reais, valorCampo } from '../formato.ts';
 import { Campo, Carregando, Papel, Situacao, useAcao, useAviso, useCopiar } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
+import { Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { acompanhantes, COM_ITENS, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, PorNaAgenda, Presenca, QuemVai, ResponderPresenca, ResumoContas } from '../ui/evento.tsx';
 import { Marca } from '../ui/marca.tsx';
@@ -35,7 +38,7 @@ export const linkInvalido = (erro: ErroApi | null) => (erro?.status === 404 || e
 export function PaginaEvento({ pessoal }: { pessoal?: boolean }) {
   const { token } = useParams();
   const url = `/api/publico/${pessoal ? 'convidado' : 'evento'}/${token}`;
-  const { dados, setDados, erro, recarregar } = useDados<EventoGeral | Pessoal>(url);
+  const { dados, setDados, erro, recarregar } = useDados<(EventoGeral & { entrada: Entrada }) | Pessoal>(url);
   useEffect(() => {
     if (dados) document.title = dados.titulo;
     return () => { document.title = 'BORA'; };
@@ -53,8 +56,10 @@ export function PaginaEvento({ pessoal }: { pessoal?: boolean }) {
       <main className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
           {cancelamento && <p className="nota nota-erro"><strong>Este evento não vai acontecer.</strong> {cancelamento}</p>}
-          {!meu && <p className="nota">Este é o link geral, só para acompanhar. Para responder, abra o link pessoal que você recebeu do organizador.</p>}
+          {'entrada' in e && !cancelamento && <Participar key={token} geral={`evento/${token}`} entrada={e.entrada} recarregar={recarregar}
+            {...(e.campanha ? { acao: `Entrar n${termos(e.campanha.jogo).o} ${termos(e.campanha.jogo).conjunto}`, onde: `n${termos(e.campanha.jogo).o} ${termos(e.campanha.jogo).conjunto}` } : { acao: 'Participar', onde: 'no evento' })} />}
           {meu && (vaquinha ? <Contribuir {...meu} /> : <MinhaResposta {...meu} />)}
+          {pessoal && meu && <PedirTurma tipo="convidado" token={token!} nome={meu.e.eu.nome} />}
           {meu && e.modulo === 'amigo' && <MeuPar {...meu} />}
           {meu && comItens && <Acerto {...meu} />}
           {e.recado && <Papel><h2 className="mb-1 text-xl">Recado do organizador</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{e.recado}</p></Papel>}
@@ -81,7 +86,7 @@ export function PaginaEvento({ pessoal }: { pessoal?: boolean }) {
           <ListaCompras e={e} />
           <ResumoContas e={e} />
           {e.restricoes > 0 && <Papel><p>{plural(e.restricoes, 'pessoa tem', 'pessoas têm')} restrição alimentar. Se for cozinhar, confira com o organizador.</p></Papel>}
-          <Papel><details><summary className="min-h-8 text-xl font-bold">Histórico</summary><div className="mt-3"><Historico b={e} /></div></details></Papel>
+          <Papel><details><summary className="py-2 text-xl font-bold">Histórico</summary><div className="mt-3"><Historico b={e} /></div></details></Papel>
         </div>
       </main>
       <footer className="mx-auto max-w-6xl px-4 pb-10 text-[0.9375rem] text-lapis">{e.organizador && `Quem organiza: ${e.organizador.replace(/\.$/, '')}. `}{pessoal && 'Este link é só seu: quem abrir responde no seu lugar.'}</footer>

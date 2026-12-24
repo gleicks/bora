@@ -20,6 +20,10 @@ async function ler(q: Consulta, token: string, travar = '') {
   return c;
 }
 
+/** Liga a conta a um cadastro que já existe na turma, com o histórico dele. */
+export const ligarConta = (q: Consulta, pessoaId: string, u: { id: string; email: string }) =>
+  q("UPDATE pessoas SET usuario_id = $2, ativo = true, pelo_link = false, pediu_id = NULL, email = CASE email WHEN '' THEN $3 ELSE email END WHERE id = $1 AND usuario_id IS NULL RETURNING id", [pessoaId, u.id, u.email]);
+
 /** Põe a conta na turma do convite. */
 export async function entrarNaTurma(q: Consulta, modo: Modo, token: string, u: { id: string; nome: string; email: string }) {
   const c = await ler(q, token, 'FOR UPDATE OF c');
@@ -27,11 +31,17 @@ export async function entrarNaTurma(q: Consulta, modo: Modo, token: string, u: {
   await q('SELECT 1 FROM turmas WHERE id = $1 FOR UPDATE', [c.turma_id]);
   if ((await q('SELECT 1 FROM pessoas WHERE turma_id = $1 AND usuario_id = $2', [c.turma_id, u.id])).length) return { turmaId: c.turma_id };
   if (c.pessoa_id) {
-    const [p] = await q("UPDATE pessoas SET usuario_id = $2, ativo = true, email = CASE email WHEN '' THEN $3 ELSE email END WHERE id = $1 AND usuario_id IS NULL RETURNING id", [c.pessoa_id, u.id, u.email]);
+    const [p] = await ligarConta(q, c.pessoa_id, u);
     if (!p) throw new Aviso('Este convite já foi usado. Peça outro a quem convidou você.', 409);
     await q('DELETE FROM convites WHERE pessoa_id = $1', [c.pessoa_id]);
   } else {
     await exigirVaga(q, modo, c.turma_id, 1);
+    // Quem já tinha pedido para entrar continua com o cadastro que fez pelo link de um evento.
+    const [pediu] = await q('SELECT id FROM pessoas WHERE turma_id = $1 AND pediu_id = $2', [c.turma_id, u.id]);
+    if (pediu) {
+      await ligarConta(q, pediu.id, u);
+      return { turmaId: c.turma_id };
+    }
     // Um contato com o mesmo e-mail não é ligado sozinho: só o administrador sabe se é a mesma pessoa.
     await q('INSERT INTO pessoas (turma_id, nome, email, usuario_id) VALUES ($1, $2, $3, $4)', [c.turma_id, u.nome, u.email, u.id]);
   }

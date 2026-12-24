@@ -3,6 +3,7 @@ import { novoToken } from './auth.ts';
 import { nomePublico } from './boloes.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar, type Resposta } from './eventos.ts';
+import { limparDeFora } from './pelo-link.ts';
 import { refazerSorteio } from './sorteio.ts';
 
 export interface CorpoPresenca { resposta: Resposta; adultos?: number; criancas?: number; semCarne?: number; semAlcool?: number }
@@ -59,6 +60,7 @@ export async function removerConvidado(q: Consulta, chave: Buffer, evento: Linha
   await q('DELETE FROM convidados WHERE id = $1', [id]);
   await anotar(q, evento.id, autor, `Removeu ${nomePublico(c.nome)} do evento.`);
   if (c.tirou) await refazerSorteio(q, chave, evento, autor);
+  await limparDeFora(q);
 }
 
 /** Impede apagar da turma quem aparece em algum evento ou campanha. */

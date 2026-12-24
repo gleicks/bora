@@ -1,18 +1,21 @@
 import { ArrowLeft, Copy } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { BolaoCompleto, BolaoPublico } from '../../server/boloes.ts';
+import type { Entrada } from '../../server/entrada.ts';
+import { MAX_COTAS } from '../../shared/entrada.ts';
 import { pixCopiaECola } from '../../shared/pix.ts';
-import { useDados } from '../api.ts';
+import { api, useDados } from '../api.ts';
 import { diaHora, plural, reais } from '../formato.ts';
-import { Carregando, Papel, Situacao, useCopiar } from '../ui/base.tsx';
+import { Carregando, Papel, Situacao, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
+import { Cotas, esquecer, Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { Marca } from '../ui/marca.tsx';
 
-type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes'>;
-type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu };
+type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes'> & { podeMudar: boolean };
+type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu; entrada?: Entrada };
 
 export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
   const { token } = useParams();
@@ -34,7 +37,9 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
         : <span className="font-semibold">{b.turma}</span>} />
       <main className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-6 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-4">
-          {b.eu && <MinhaParte b={b} eu={b.eu} url={url} setDados={setDados} />}
+          {b.entrada && <Participar key={token} geral={`bolao/${token}`} entrada={b.entrada} acao="Entrar no bolão" onde="no bolão" valorCota={b.valorCota} recarregar={recarregar} />}
+          {b.eu && <MinhaParte b={b} eu={b.eu} url={url} setDados={setDados} recarregar={recarregar} />}
+          {pessoal && b.eu && <PedirTurma tipo="participacao" token={token!} nome={b.eu.nome} />}
           {b.recado && <Papel><h2 className="mb-1 text-xl">Recado do organizador</h2><p className="whitespace-pre-line">{b.recado}</p></Papel>}
           <Papel>
             <h2 className="mb-4 text-xl">Jogos</h2>
@@ -59,7 +64,7 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
               ))}
             </ul>
           </Papel>
-          <Papel><details><summary className="min-h-8 text-xl font-bold">Histórico do bolão</summary><div className="mt-3"><Historico b={b} /></div></details></Papel>
+          <Papel><details><summary className="py-2 text-xl font-bold">Histórico do bolão</summary><div className="mt-3"><Historico b={b} /></div></details></Papel>
         </div>
       </main>
       <footer className="mx-auto max-w-6xl px-4 pb-10 text-[0.9375rem] text-lapis">Registro interno da turma, sem vínculo com a Caixa. A aposta que vale é a do bilhete oficial.</footer>
@@ -67,8 +72,15 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
   );
 }
 
-function MinhaParte({ b, eu, url, setDados }: { b: Pagina; eu: Eu; url: string; setDados: (b: Pagina) => void }) {
+function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; url: string; setDados: (b: Pagina) => void; recarregar: () => Promise<void> }) {
   const copiar = useCopiar();
+  const ir = useNavigate();
+  const confirmar = useConfirmar();
+  const { ocupado, executar } = useAcao();
+  async function sair() {
+    if (!await confirmar({ titulo: 'Sair do bolão?', texto: 'O seu link pessoal deixa de abrir. Para voltar, entre de novo pelo link do bolão.', acao: 'Sair do bolão' })) return;
+    void executar(async () => { await api('DELETE', url); esquecer(url.replace('/api/publico/participacao', '/p')); await ir(`/b/${b.token}`, { replace: true }); }, 'Você saiu do bolão.');
+  }
   const [qr, setQr] = useState('');
   const pagar = b.status === 'aberto' && eu.pagamento !== 'pago';
   const codigo = useMemo(() => (b.pix ? pixCopiaECola({ ...b.pix, centavos: eu.valor }) : ''), [b.pix, eu.valor]);
@@ -108,6 +120,12 @@ function MinhaParte({ b, eu, url, setDados }: { b: Pagina; eu: Eu; url: string; 
             </li>
           </ol>
         </>
+      )}
+      {eu.podeMudar && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-linha pt-4">
+          <Cotas valor={eu.cotas} max={Math.max(MAX_COTAS, eu.cotas)} disabled={ocupado} trocar={(cotas) => void executar(async () => { await api('PUT', `${url}/cotas`, { cotas }); await recarregar(); }, 'Cotas atualizadas.')} />
+          <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => void sair()}>Sair do bolão</button>
+        </div>
       )}
     </Papel>
   );

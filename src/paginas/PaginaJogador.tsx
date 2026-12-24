@@ -5,6 +5,7 @@ import { descreverJogo, JOGOS, maiuscula, mestreJoga, termos } from '../../share
 import { api, useDados } from '../api.ts';
 import { diaLongo, falta, hora, plural } from '../formato.ts';
 import { Campo, Carregando, Papel, useAcao } from '../ui/base.tsx';
+import { PedirTurma } from '../ui/entrada.tsx';
 import { Faixa, Local, Opcoes, OPCOES_PRESENCA, papelNoJogo, PorNaAgenda } from '../ui/evento.tsx';
 import { linkInvalido, TopoPublico, VoltarOuTurma } from './PaginaEvento.tsx';
 
@@ -35,6 +36,7 @@ export function PaginaJogador() {
         <div className="min-w-0 space-y-4">
           <h2 className="text-2xl">{futuras.length ? `${k.eu.nome.split(' ')[0]}, em quais você vai?` : `Nenhuma ${t.encontro} marcada`}</h2>
           {futuras.map((s, i) => <Proxima key={s.id} s={s} {...props} destaque={i === 0} />)}
+          <PedirTurma tipo="jogador" token={token!} nome={k.eu.nome} />
           {passadas.length > 0 && <Papel><h2 className="mb-1 text-xl">{t.historico} d{t.o} {t.conjunto}</h2><ul className="divide-y divide-linha">{passadas.map((s) => <Passada key={s.id} s={s} {...props} />)}</ul></Papel>}
         </div>
         <div className="space-y-4">

@@ -1,10 +1,11 @@
+import { LogOut } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { api, useDados } from '../api.ts';
-import { RAIZ } from '../links.ts';
+import { NO_APP, RAIZ, TROCAR_SERVIDOR } from '../links.ts';
 import { diaHora, plural } from '../formato.ts';
 import type { ErroRegistrado } from '../../server/registro.ts';
 import { Campo, LinkPronto, Papel, useAcao, useConfirmar } from '../ui/base.tsx';
-import { useAvisoGoogle, useUsuario } from './Area.tsx';
+import { sair, useAvisoGoogle, useUsuario } from './Area.tsx';
 import { DuasEtapas } from './DuasEtapas.tsx';
 
 export function Conta() {
@@ -19,9 +20,11 @@ export function Conta() {
     void executar(async () => { await api('POST', '/api/senha', { atual: f.get('atual'), nova: f.get('nova') }); form.reset(); }, 'Senha trocada. Os outros aparelhos foram desconectados.');
   }
   return (
-    <main className="mx-auto max-w-2xl space-y-5 px-4 py-8">
+    <main className="mx-auto max-w-2xl space-y-5 px-4 py-5 sm:py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0"><h1 className="text-3xl [overflow-wrap:anywhere]">{usuario.nome}</h1><p className="text-lapis [overflow-wrap:anywhere]">{usuario.email}</p></div>
+        {/* No computador, o botão de sair fica no cabeçalho. */}
+        <button type="button" className="botao botao-pequeno md:hidden" disabled={ocupado} onClick={() => void executar(sair)}><LogOut size={18} aria-hidden /> Sair</button>
       </div>
       {dono && usuario.pendentes > 0 && <Pedidos key={`p${usuario.pendentes}`} mudou={(pendentes) => setDados({ ...usuario, pendentes })} />}
       <Papel>
@@ -46,6 +49,7 @@ export function Conta() {
         <p className="mt-1 mb-3 text-lapis">Perdeu o celular ou entrou em um computador que não é seu? Saia de todos de uma vez, inclusive deste.</p>
         <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Sair de todos os aparelhos?', texto: 'Você vai precisar entrar de novo em cada um.', acao: 'Sair de todos' })) void executar(async () => { await api('POST', '/api/sair-de-todos'); location.assign(import.meta.env.BASE_URL); }); }}>Sair de todos os aparelhos</button>
       </Papel>
+      {NO_APP && !__DEMO__ && <Papel><h2 className="text-xl">Servidor</h2><p className="mt-1 mb-3 text-lapis">Este aplicativo está ligado a {location.host}.</p><a className="botao" href={TROCAR_SERVIDOR}>Trocar de servidor</a></Papel>}
       {dono && <Contas key={usuario.pendentes} eu={usuario.id} />}
       {dono && <Erros />}
     </main>
@@ -68,7 +72,7 @@ function Google() {
       <h2 className="text-xl">Entrar com o Google</h2>
       {volta && <p role="status" className="nota mt-3">{volta}</p>}
       <p className="mt-1 mb-3 text-lapis">{!usuario.temGoogle ? 'Ligue sua conta Google para entrar sem digitar a senha.' : usuario.temSenha ? 'Sua conta Google está ligada. A senha também continua valendo.' : 'Você entra pelo Google. Para ter também uma senha, peça um link ao dono deste servidor.'}</p>
-      {!usuario.temGoogle ? <a className="botao" href="/api/google/ligar">Ligar conta Google</a>
+      {!usuario.temGoogle ? (NO_APP ? <p>Para ligar, abra o BORA no navegador.</p> : <a className="botao" href="/api/google/ligar">Ligar conta Google</a>)
         : usuario.temSenha && <button type="button" className="botao" disabled={ocupado} onClick={() => void executar(async () => { await api('DELETE', '/api/google'); setDados({ ...usuario, temGoogle: false }); }, 'Conta Google desligada.')}>Desligar conta Google</button>}
     </Papel>
   );

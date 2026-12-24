@@ -2,6 +2,21 @@
 
 A regra para mudar o número está no [README](README.md#versões). Enquanto for 0.x, o BORA está em desenvolvimento.
 
+## 0.4.0 (24/12/2026)
+
+- **Entrar pelo link**: o botão **Compartilhar** do bolão, do evento e do jogo gera um link só para todos. Quem é da turma entra com um toque. Quem é de fora informa nome e WhatsApp e participa só daquele evento.
+- Quem entrou pelo link pode **pedir para fazer parte da turma**, e quem administra aprova na página da turma.
+- No bolão, cada pessoa escolhe as próprias cotas e pode mudar ou sair antes de enviar o comprovante.
+- A agenda mostra **Toque para participar** no que ainda aceita gente.
+- Jogos ganharam um link geral próprio, que continua valendo quando as datas mudam.
+- Mudou: um bolão novo começa vazio, para cada um entrar se quiser. A opção de incluir a turma toda continua lá, desmarcada.
+
+## 0.3.0 (24/12/2026)
+
+- **Aplicativo para Android**, em `android/`: escolhe o servidor, tira foto do comprovante, guarda PDF, põe o evento na agenda do celular e traz uma demonstração que funciona sem internet.
+- Telas refeitas para o celular primeiro: barra embaixo com Início, Turmas e Conta, cabeçalho de uma linha, listas mais curtas e janelas que sobem de baixo.
+- Botões e links maiores para o dedo, e nada sobra para o lado a partir de 320 px.
+
 ## 0.2.0 (23/12/2026)
 
 - Demonstração sem servidor, para a landing page (`npm run demo:site`).

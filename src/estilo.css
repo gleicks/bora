@@ -28,6 +28,8 @@
   body { font-size: 1rem; line-height: 1.5; -webkit-text-size-adjust: 100%; }
   h1, h2, h3 { font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
   button, label, summary, select { cursor: pointer; }
+  /* O toque já tem resposta própria em cada peça, e sem espera para saber se são dois. */
+  a, button, label, summary, input, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   button:disabled { cursor: not-allowed; }
   ::selection { background: #bcd5f7; color: var(--color-tinta); }
   :focus-visible { outline: 3px solid #4c93ef; outline-offset: 2px; border-radius: 6px; }
@@ -60,15 +62,31 @@
   .campo:focus-visible { outline-offset: 0; border-radius: 0.75rem; }
   .campo:disabled { background: var(--color-balcao); color: var(--color-lapis); cursor: not-allowed; }
   .campo::placeholder { color: #64748b; }
-  /* Módulo no cabeçalho: só o ícone, e o nome abre ao passar o mouse, no foco e no módulo atual. */
-  .modulo { display: flex; flex-shrink: 0; align-items: center; height: 2.75rem; padding: 0 0.6875rem; border-radius: 0.75rem; color: var(--modulo); white-space: nowrap; outline-offset: -3px; }
+  /* Módulo no cabeçalho. No celular, só o ícone. No computador, o nome abre ao passar o mouse, no foco e no módulo atual. */
+  .modulo { display: flex; flex: 1; justify-content: center; align-items: center; max-width: 3.5rem; height: 2.75rem; border-radius: 0.75rem; color: var(--modulo); white-space: nowrap; outline-offset: -3px; }
   .modulo-atual { background: var(--modulo); color: #fff; }
-  .modulo-nome { display: grid; grid-template-columns: 0fr; }
-  .modulo-nome > span { min-width: 0; overflow: hidden; }
-  .modulo-nome > span > span { padding-left: 0.5rem; }
-  .modulo-atual .modulo-nome, .modulo:focus-visible .modulo-nome { grid-template-columns: 1fr; }
-  @media (width < 48rem) { .modulo { padding: 0 0.625rem; } }
-  @media (hover: hover) {
+  .modulo:active:not(.modulo-atual) { background: color-mix(in srgb, var(--modulo) 18%, #fff); }
+  .modulo-nome { display: none; }
+  @media (width >= 48rem) {
+    .modulo { flex: none; max-width: none; padding: 0 0.6875rem; }
+    .modulo-nome { display: grid; grid-template-columns: 0fr; }
+    .modulo-nome > span { min-width: 0; overflow: hidden; }
+    .modulo-nome > span > span { padding-left: 0.5rem; }
+    .modulo-atual .modulo-nome, .modulo:focus-visible .modulo-nome { grid-template-columns: 1fr; }
+  }
+  /* Navegação ao alcance do polegar. Com o teclado aberto sobra pouca tela, e ela sai da frente. */
+  .barra { position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--color-linha); background: var(--color-papel); }
+  .barra-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem; min-height: 3.75rem; color: var(--color-lapis); font-size: 0.875rem; line-height: 1.2; outline-offset: -3px; }
+  .barra-item > span:first-child { display: grid; place-items: center; width: 3.5rem; height: 1.875rem; border-radius: 999px; }
+  .barra-item:active > span:first-child { background: var(--color-linha); }
+  .barra-atual { color: var(--color-caneta); }
+  .barra-atual > span:first-child { background: var(--color-caneta-clara); }
+  @media (width >= 48rem) { .barra { display: none; } }
+  @media (height < 30rem) { body:has(input:focus, textarea:focus) .barra { display: none; } }
+  /* Fila que rola para o lado e, no celular, vai de uma borda à outra da tela. */
+  .fila { display: flex; overflow-x: auto; scrollbar-width: none; }
+  @media (width < 40rem) { .fila { margin-inline: -1rem; padding-inline: 1rem; } }
+  @media (hover: hover) and (width >= 48rem) {
     .modulo:hover:not(.modulo-atual) { background: color-mix(in srgb, var(--modulo) 12%, #fff); }
     .modulo:hover .modulo-nome { grid-template-columns: 1fr; }
   }
@@ -78,7 +96,7 @@
   .nota-erro { background: var(--color-falta-claro); }
 
   /* Casa do volante e bola do sorteio: as duas formas em que um número aparece. */
-  .casa { display: grid; place-items: center; aspect-ratio: 1.15; border: 1px solid var(--color-linha); border-radius: 0.5rem; font-size: clamp(0.72rem, 2.9vw, 0.9375rem); font-weight: 600; line-height: 1; min-width: 0; }
+  .casa { display: grid; place-items: center; aspect-ratio: 1.15; border: 1px solid var(--color-linha); border-radius: 0.5rem; font-size: clamp(0.8125rem, 2.9vw, 0.9375rem); font-weight: 600; line-height: 1; min-width: 0; }
   .bola { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; flex-shrink: 0; border: 1px solid #b4c1d1; border-radius: 50%; font-weight: 650; font-size: 0.9375rem; line-height: 1; background: #fff; }
   .bola-cheia { background: var(--lot); color: var(--lot-texto); border-color: var(--lot); }
   .bola-faixa { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; font-weight: 700; border-color: transparent; }
@@ -90,6 +108,10 @@
   .modulo-nome { transition: grid-template-columns 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
   dialog[open] { animation: abrir 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
   @keyframes abrir { from { opacity: 0; transform: translateY(12px); } }
+  @media (width < 40rem) { dialog[open] { animation: subir 0.28s cubic-bezier(0.16, 1, 0.3, 1); } }
+  @keyframes subir { from { transform: translateY(100%); } }
+  dialog[open]::backdrop { animation: aparecer 0.2s ease-out; }
+  @keyframes aparecer { from { opacity: 0; } }
   .esqueleto { animation: respirar 1.4s ease-in-out infinite alternate; }
   @keyframes respirar { to { opacity: 0.5; } }
 }

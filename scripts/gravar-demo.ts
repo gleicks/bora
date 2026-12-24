@@ -23,5 +23,8 @@ export async function gravar({ app, db, cookie, links }: { app: FastifyInstance;
   for (const tabela of ['turmas', 'boloes', 'eventos', 'campanhas']) for (const { id } of await db.q(`SELECT id FROM ${tabela}`)) await guardar(`/api/${tabela}/${id}`);
   const tokens = { bolao: 'boloes', participacao: 'participacoes', evento: 'eventos', convidado: 'convidados', jogador: 'campanha_jogadores' };
   for (const [rota, tabela] of Object.entries(tokens)) for (const { token } of await db.q(`SELECT token FROM ${tabela} WHERE token IS NOT NULL`)) await guardar(`/api/publico/${rota}/${token}`);
+  // Só a página de quem veio pelo link mostra o convite para a turma, mas todas perguntam.
+  for (const [rota, tabela] of Object.entries(tokens)) if (rota !== 'bolao' && rota !== 'evento') for (const { token } of await db.q(`SELECT token FROM ${tabela}`)) await guardar(`/api/publico/pessoal/${rota}/${token}/turma`);
+  for (const { token } of await db.q('SELECT token FROM campanhas WHERE token IS NOT NULL')) await guardar(`/api/publico/evento/${token}`);
   return respostas;
 }

@@ -2,12 +2,12 @@ import { Basketball, Cake, CalendarPlus, Check, Club, Dices, Flame, Gamepad2, Gi
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { CorpoPresenca } from '../../server/presenca.ts';
 import type { EventoGeral, EventoGestao, Resposta, ResumoEvento } from '../../server/eventos.ts';
-import { arquivoAgenda, linkGoogleAgenda, type Compromisso } from '../../shared/agenda.ts';
+import { arquivoAgenda, linkAgendaDoCelular, linkGoogleAgenda, type Compromisso } from '../../shared/agenda.ts';
 import { FONTE_CHURRASCO } from '../../shared/churrasco.ts';
 import { JOGOS, maiuscula, mestreJoga, termos, type Jogo } from '../../shared/jogos.ts';
 import { EVENTOS, type Modulo, type TipoEvento } from '../../shared/modulos.ts';
 import { api } from '../api.ts';
-import { arquivo } from '../links.ts';
+import { arquivo, NO_APP } from '../links.ts';
 import { diaHora, diaLongo, falta, hora, plural, reais } from '../formato.ts';
 import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, type DadosPix } from './base.tsx';
 
@@ -27,12 +27,12 @@ export function Faixa({ tipo, jogo, chapeu, titulo, children, topo, acoes }: { t
   return (
     <header className="relative overflow-hidden text-white" style={{ background: EVENTOS[tipo].cor }}>
       <Icone size={380} strokeWidth={1.25} aria-hidden className="pointer-events-none absolute -top-10 -right-16 opacity-10 max-sm:hidden" />
-      <div className="relative mx-auto max-w-6xl px-4 pt-3 pb-8">
-        <div className="mb-5 flex min-h-11 items-center justify-between gap-3">{topo}</div>
+      <div className="relative mx-auto max-w-6xl px-4 pt-2 pb-6 sm:pt-3 sm:pb-8">
+        <div className="mb-3 flex sm:mb-5 min-h-11 items-center justify-between gap-3">{topo}</div>
         <p className="flex items-center gap-2.5 text-lg font-semibold"><Icone size={26} aria-hidden />{chapeu}</p>
         <h1 className="mt-2 max-w-3xl text-3xl [overflow-wrap:anywhere] sm:text-[2.5rem]">{titulo}</h1>
         {children}
-        {acoes && <div className="mt-6 flex flex-wrap gap-2">{acoes}</div>}
+        {acoes && <div className="mt-5 flex sm:mt-6 flex-wrap gap-2">{acoes}</div>}
       </div>
     </header>
   );
@@ -70,7 +70,9 @@ export function PorNaAgenda({ classe, ...c }: Compromisso & { classe: string }) 
   return (
     <>
       <a className={classe} href={linkGoogleAgenda(c)} target="_blank" rel="noreferrer"><CalendarPlus size={18} aria-hidden /> Google Agenda</a>
-      <button type="button" className={classe} onClick={baixar}><CalendarPlus size={18} aria-hidden /> Outro calendário</button>
+      {NO_APP
+        ? <a className={classe} href={linkAgendaDoCelular(c)}><CalendarPlus size={18} aria-hidden /> Agenda do celular</a>
+        : <button type="button" className={classe} onClick={baixar}><CalendarPlus size={18} aria-hidden /> Outro calendário</button>}
     </>
   );
 }
@@ -92,7 +94,7 @@ export const acompanhantes = (c: { adultos: number; criancas: number }) =>
 export function Opcoes<T extends string>({ rotulo, opcoes, valor, trocar, disabled }: { rotulo: string; opcoes: { id: T; nome: string }[]; valor: T | null; trocar: (v: T) => void; disabled?: boolean }) {
   return (
     <div role="group" aria-label={rotulo} className="grid grid-cols-3 gap-2">
-      {opcoes.map((o) => <button key={o.id} type="button" aria-pressed={valor === o.id} disabled={disabled} onClick={() => trocar(o.id)} className={`botao ${valor === o.id ? 'botao-principal' : ''}`}>{o.nome}</button>)}
+      {opcoes.map((o) => <button key={o.id} type="button" aria-pressed={valor === o.id} disabled={disabled} onClick={() => trocar(o.id)} className={`botao max-sm:px-2 ${valor === o.id ? 'botao-principal' : ''}`}>{o.nome}</button>)}
     </div>
   );
 }
@@ -254,12 +256,12 @@ export function passoEvento(e: ResumoEvento): { texto: string; urgente: boolean;
   if (e.meuToken && !e.minhaResposta && aberto) return { texto: 'Responda se você vai', urgente: true, pessoal: true };
   if (e.gere) {
     if (passou) return { texto: COM_ITENS.includes(e.modulo) && !e.contasFechadas ? 'Feche as contas ou encerre' : 'Encerre o evento', urgente: false };
-    if (!e.convidados) return { texto: 'Inclua os convidados', urgente: true };
+    if (!e.convidados) return { texto: 'Compartilhe para começar', urgente: true };
     if (e.modulo === 'jogo' && e.minimo) return { texto: `${e.jogadores} de ${e.minimo} jogadores necessários`, urgente: false };
     if (e.semResposta) return { texto: `Falta resposta de ${plural(e.semResposta, 'pessoa', 'pessoas')}`, urgente: false };
     if (e.modulo === 'amigo' && !e.sorteado) return { texto: 'Pronto para sortear', urgente: true };
   }
-  if (!e.minhaResposta) return { texto: e.meuToken ? 'Você não respondeu' : 'Você não está na lista', urgente: false };
+  if (!e.minhaResposta) return { texto: e.meuToken ? 'Você não respondeu' : !e.gere && (e.campanhaId || (aberto && !e.sorteado)) ? 'Toque para participar' : 'Você não está na lista', urgente: false };
   return { texto: { vou: 'Você vai', talvez: 'Você respondeu talvez', nao: 'Você não vai' }[e.minhaResposta], urgente: false };
 }
 export const eventoEmAndamento = (e: ResumoEvento) => e.status === 'marcado' || (e.status === 'encerrado' && (e.devo > 0 || e.emAnalise > 0));

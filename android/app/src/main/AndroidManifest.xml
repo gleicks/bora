@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <queries>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+    </queries>
+
+    <!-- A sessão fica nos cookies. Fora da cópia de segurança, ela não aparece em outro aparelho. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/copia_de_seguranca"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/icone"
+        android:label="@string/nome"
+        android:networkSecurityConfig="@xml/rede"
+        android:supportsRtl="false"
+        android:theme="@style/Bora">
+        <activity
+            android:name=".Principal"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

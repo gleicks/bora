@@ -5,6 +5,7 @@ import type { Categoria, TipoEvento } from '../shared/modulos.ts';
 import { nomePublico } from './boloes.ts';
 import type { Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
+import { MESMO_TELEFONE } from './pelo-link.ts';
 
 export type Resposta = 'vou' | 'talvez' | 'nao';
 export interface DadosEvento { regraCrianca?: RegraCrianca; porPessoa?: PorPessoa; precoMin?: number; precoMax?: number; meta?: number; sugerido?: number }
@@ -24,11 +25,11 @@ export async function travarEvento(q: Consulta, id: string, exigido: string[] = 
 
 /** Tudo sobre um evento, com as contas calculadas. Só circula no servidor: cada tela recebe uma das visões abaixo. */
 export async function carregarEvento(q: Consulta, id: string) {
-  const [e] = await q(`SELECT e.*, t.nome AS turma, o.nome AS organizador, h.nome AS homenageado, k.nome AS campanha, k.minimo, k.mestre_id, k.jogo, k.sistema, me.nome AS mestre
+  const [e] = await q(`SELECT e.*, t.nome AS turma, o.nome AS organizador, h.nome AS homenageado, k.nome AS campanha, k.aceita_de_fora AS jogo_aceita, k.minimo, k.mestre_id, k.jogo, k.sistema, me.nome AS mestre
     FROM eventos e JOIN turmas t ON t.id = e.turma_id LEFT JOIN pessoas o ON o.turma_id = e.turma_id AND o.usuario_id = e.organizador_id
     LEFT JOIN pessoas h ON h.id = e.homenageado_id LEFT JOIN campanhas k ON k.id = e.campanha_id LEFT JOIN pessoas me ON me.id = k.mestre_id WHERE e.id = $1`, [id]);
   if (!e) throw naoEncontrado('Evento');
-  const linhas = await q(`SELECT c.*, p.nome, p.telefone, p.usuario_id IS NOT NULL AS tem_conta, j.personagem FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id
+  const linhas = await q(`SELECT c.*, p.nome, p.telefone, p.usuario_id IS NOT NULL AS tem_conta, p.pelo_link, ${MESMO_TELEFONE}, j.personagem FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id
     LEFT JOIN campanha_jogadores j ON j.campanha_id = $2 AND j.pessoa_id = c.pessoa_id WHERE c.evento_id = $1 ORDER BY lower(p.nome)`, [id, e.campanha_id]);
   const itens = await q('SELECT id, categoria, nome, quantidade, responsavel_id FROM itens WHERE evento_id = $1 ORDER BY ordem', [id]);
   const despesas = await q('SELECT id, convidado_id, descricao, valor FROM despesas WHERE evento_id = $1 ORDER BY criado_em, id', [id]);
@@ -40,7 +41,7 @@ export async function carregarEvento(q: Consulta, id: string) {
 
   const dados = e.dados as DadosEvento;
   const convidados = linhas.map((c) => ({
-    id: c.id as string, pessoaId: c.pessoa_id as string, token: c.token as string, nome: c.nome as string, telefone: c.telefone as string, temConta: c.tem_conta as boolean,
+    id: c.id as string, pessoaId: c.pessoa_id as string, token: c.token as string, nome: c.nome as string, telefone: c.telefone as string, temConta: c.tem_conta as boolean, peloLink: c.pelo_link as boolean, mesmoTelefone: c.mesmo_telefone as string | null,
     resposta: c.resposta as Resposta | null, adultos: c.adultos as number, criancas: c.criancas as number, semCarne: c.sem_carne as number, semAlcool: c.sem_alcool as number,
     divide: c.divide as boolean, restricao: c.restricao as string, desejos: c.desejos as string, personagem: (c.personagem ?? '') as string,
     pix: c.pix_chave ? { pixTipo: c.pix_tipo as string, pixChave: c.pix_chave as string, pixTitular: c.pix_titular as string, pixCidade: c.pix_cidade as string } : null,
@@ -60,6 +61,8 @@ export async function carregarEvento(q: Consulta, id: string) {
 
   return {
     id: e.id as string, turmaId: e.turma_id as string, turma: e.turma as string, modulo: e.modulo as TipoEvento, token: e.token as string | null,
+    /** Nos jogos, vale para todas as datas. */
+    aceitaDeFora: (e.campanha_id ? e.jogo_aceita : e.aceita_de_fora) as boolean | null,
     titulo: e.titulo as string, em: e.em as Date, local: e.local as string, mapa: e.mapa as string, recado: e.recado as string, responderAte: e.responder_ate as Date | null,
     status: e.status as 'marcado' | 'encerrado' | 'cancelado', organizadorId: e.organizador_id as string | null, organizador: e.organizador as string | null,
     homenageadoId: e.homenageado_id as string | null, homenageado: e.homenageado as string | null, resumo: e.resumo as string,
@@ -99,11 +102,11 @@ export function visaoGestao(e: EventoCompleto, quem: { pessoaId: string; usuario
   const organiza = e.organizadorId === quem.usuarioId;
   const homenageado = e.homenageadoId === quem.pessoaId;
   return {
-    ...base(e), id: e.id, turmaId: e.turmaId, token: e.token, organizador: e.organizador, organiza, souHomenageado: homenageado, homenageadoId: e.homenageadoId,
+    ...base(e), id: e.id, turmaId: e.turmaId, token: e.token, aceitaDeFora: e.aceitaDeFora, organizador: e.organizador, organiza, souHomenageado: homenageado, homenageadoId: e.homenageadoId,
     meuToken: e.convidados.find((c) => c.pessoaId === quem.pessoaId)?.token ?? null,
     campanha: e.campanha, pixEvento: e.pixEvento, itens: e.itens, despesas: e.despesas, pagamentos: e.pagamentos, historico: e.historico, restricoesSorteio: e.restricoesSorteio,
     convidados: e.convidados.map((c) => ({
-      id: c.id, pessoaId: c.pessoaId, token: c.token, nome: c.nome, telefone: c.telefone, temConta: c.temConta, resposta: c.resposta, adultos: c.adultos, criancas: c.criancas,
+      id: c.id, pessoaId: c.pessoaId, token: c.token, nome: c.nome, telefone: c.telefone, temConta: c.temConta, peloLink: c.peloLink, mesmoTelefone: c.mesmoTelefone, resposta: c.resposta, adultos: c.adultos, criancas: c.criancas,
       divide: c.divide, personagem: c.personagem, pix: c.pix, noSorteio: c.noSorteio, viuSorteio: c.viuSorteio, mestre: c.pessoaId === e.campanha?.mestreId,
       parte: e.contas.partes.find((p) => p.id === c.id)!.parte, saldo: e.contas.partes.find((p) => p.id === c.id)!.saldo,
       restricao: organiza ? c.restricao : '',

@@ -5,7 +5,7 @@ import { criarApp } from '../server/app.ts';
 import { criarPrimeiroUsuario } from '../server/auth.ts';
 import { migrar } from '../server/db.ts';
 import { bancoEmbutido } from '../scripts/pglite.ts';
-import { arquivoAgenda, linkGoogleAgenda } from '../shared/agenda.ts';
+import { arquivoAgenda, linkAgendaDoCelular, linkGoogleAgenda } from '../shared/agenda.ts';
 
 const db = bancoEmbutido();
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -212,4 +212,7 @@ test('agenda: horário em UTC, texto protegido e linhas curtas', () => {
   const inteiro = ics.replaceAll('\r\n ', '');
   assert.ok(inteiro.includes('SUMMARY:Churrasco\\; do Zé\\, com ação') && inteiro.includes('LOCATION:Rua A\\, 10\\nFundos'));
   assert.match(linkGoogleAgenda(c), /dates=20261231T230000Z%2F20270101T020000Z/);
+  const celular = linkAgendaDoCelular(c);
+  assert.match(celular, new RegExp(`^bora://agenda\\?titulo=[^&+]+&inicio=${Date.UTC(2026, 11, 31, 23)}&fim=${Date.UTC(2027, 0, 1, 2)}&`));
+  assert.equal(decodeURIComponent(celular.split('titulo=')[1].split('&')[0]), c.titulo);
 });

@@ -8,7 +8,7 @@ import { useUsuario } from './Area.tsx';
 export function Inicio() {
   const { usuario } = useUsuario();
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-4.5rem)] max-w-4xl flex-col justify-center px-4 py-8">
+    <main className="mx-auto flex min-h-[calc(100dvh-7.75rem-env(safe-area-inset-bottom))] md:min-h-[calc(100dvh-4.5rem)] max-w-4xl flex-col justify-center px-4 py-5 sm:py-8">
       <h1 className="mb-6 text-center text-2xl sm:mb-8 sm:text-3xl">Escolha um módulo</h1>
       <nav aria-label="Módulos" className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
         {INFO_MODULOS.filter((m) => usuario.modulos.includes(m.id)).map((m) => {

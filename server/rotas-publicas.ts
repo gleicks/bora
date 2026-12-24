@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { enviarArquivo, gravarArquivo } from './arquivos.ts';
 import { carregarBolao, nomePublico, registrar, visaoPublica } from './boloes.ts';
 import type { Banco } from './db.ts';
+import { lerSessao } from './auth.ts';
+import { podeMudar, verEntrada } from './entrada.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 
 const params = { type: 'object', properties: { token: { type: 'string', pattern: '^[A-Za-z0-9_-]{24}$' }, arquivo: { type: 'string', format: 'uuid' } } };
@@ -12,7 +14,8 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
   app.get<T>('/api/publico/bolao/:token', { schema: { params } }, async (req) => {
     const [b] = await db.q('SELECT id, turma_id FROM boloes WHERE token = $1', [req.params.token]);
     if (!b) throw naoEncontrado('Bolão');
-    return visaoPublica((await db.turma(b.turma_id, (q) => carregarBolao(q, b.id)))!);
+    const u = await lerSessao(db, req);
+    return db.turma(b.turma_id, async (q) => ({ ...visaoPublica((await carregarBolao(q, b.id))!), entrada: await verEntrada(q, { tipo: 'bolao', id: b.id }, u?.id) }));
   });
 
   app.get<{ Params: { token: string; arquivo: string } }>('/api/publico/bolao/:token/bilhete/:arquivo', { schema: { params } }, async (req, reply) => {
@@ -32,7 +35,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
       pix: b.pix,
       eu: {
         nome: eu.nome, cotas: eu.cotas, valor: eu.valor, pagamento: eu.pagamento, motivoRecusa: eu.motivoRecusa,
-        premio: eu.premio, premioPagoEm: eu.premioPagoEm, comprovantes: eu.comprovantes,
+        premio: eu.premio, premioPagoEm: eu.premioPagoEm, comprovantes: eu.comprovantes, podeMudar: podeMudar(b, eu),
       },
     };
   }

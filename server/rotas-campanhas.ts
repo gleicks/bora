@@ -4,7 +4,8 @@ import type { Modulo } from '../shared/modulos.ts';
 import type { Frequencia } from '../shared/sessoes.ts';
 import { acessar, exigirGestao, type Alvo } from './acesso.ts';
 import { exigirLogin, novoToken } from './auth.ts';
-import { carregarCampanha, completarSessoes, criarSessao, INTOCADA } from './campanhas.ts';
+import { limparDeFora } from './pelo-link.ts';
+import { carregarCampanha, completarSessoes, criarSessao, incluirNaCampanha as incluir, INTOCADA } from './campanhas.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar } from './eventos.ts';
@@ -40,17 +41,6 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
     });
   }
 
-  /** Inclui na campanha e em todas as sessões que ainda vão acontecer. */
-  async function incluir(q: Consulta, campanhaId: string, pessoaIds: string[]) {
-    const pessoas = await q('SELECT id FROM pessoas WHERE id = ANY($1::uuid[]) AND id NOT IN (SELECT pessoa_id FROM campanha_jogadores WHERE campanha_id = $2)', [pessoaIds, campanhaId]);
-    for (const p of pessoas) {
-      await q('INSERT INTO campanha_jogadores (campanha_id, pessoa_id, token) VALUES ($1, $2, $3)', [campanhaId, p.id, novoToken()]);
-      for (const e of await q(`SELECT id FROM eventos WHERE campanha_id = $1 AND status = 'marcado' AND em > now()`, [campanhaId])) {
-        await q('INSERT INTO convidados (evento_id, pessoa_id, token) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [e.id, p.id, novoToken()]);
-      }
-    }
-    return pessoas.length;
-  }
   const exigirPessoa = async (q: Consulta, id: string) => { if (!(await q('SELECT 1 FROM pessoas WHERE id = $1', [id])).length) throw naoEncontrado('Pessoa'); };
 
   app.post<Id & { Body: CorpoCampanha & { jogadorIds: string[] } }>('/api/turmas/:id/campanhas', {
@@ -136,5 +126,6 @@ export async function rotasCampanhas(app: FastifyInstance, { db, modulos }: { db
     // As sessões que já aconteceram continuam com a presença dela.
     await q(`DELETE FROM convidados WHERE pessoa_id = $2 AND evento_id IN (SELECT id FROM eventos WHERE campanha_id = $1 AND status = 'marcado' AND em > now())`, [k.id, j!.pessoa_id]);
     await q('DELETE FROM campanha_jogadores WHERE id = $1', [req.params.id]);
+    await limparDeFora(q);
   }));
 }

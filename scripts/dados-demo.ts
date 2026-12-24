@@ -159,11 +159,19 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
   // Um pedido de conta feito pela tela de entrada, para o dono responder em Conta.
   await api('POST', '/api/publico/conta', { nome: 'Igor Paiva', email: 'igor@bora.local', senha: 'demonstracao' }, undefined, '');
 
+  // Gente de fora que entrou pelo link do bolão. Uma delas quer fazer parte da turma.
+  await api('PUT', `/api/boloes/${virada.id}/entrada`, { aceita: true });
+  await api('PUT', `/api/eventos/${churrasco.id}/entrada`, { aceita: true });
+  b = await api('GET', `/api/boloes/${virada.id}`);
+  const deFora = [];
+  for (const [nome, telefone, cotas] of [['Joana Prado', '43 90000-0010', 2], ['Kaio Mendes', '43 90000-0011', 1]] as const) deFora.push((await api('POST', `/api/publico/entrar/bolao/${b.token}`, { nome, telefone, cotas }, undefined, '')).link as string);
+  await api('POST', `/api/publico/pessoal/participacao/${deFora[1]!.slice(3)}/turma`, { nome: 'Kaio Mendes', email: 'kaio@bora.local', senha: 'demonstracao' }, undefined, '');
+
   b = await api('GET', `/api/boloes/${virada.id}`);
   return {
     app, db, cookie, conta, amiga,
     links: {
-      convite: `/convite/${aberto.token}`, turma: `/b/${b.token}`, amigo: `/p/${b.participacoes.find((p: any) => p.nome === 'Fábio Lins').token}`,
+      convite: `/convite/${aberto.token}`, turma: `/b/${b.token}`, deFora: deFora[0]!, amigo: `/p/${b.participacoes.find((p: any) => p.nome === 'Fábio Lins').token}`,
       churrasco: `/v/${churrasco.de('Fábio').token}`, almoco: `/v/${almoco.de('Ana').token}`, amigoSecreto: `/v/${amigo.de('Ana').token}`,
       aniversariante: `/v/${festa.de('Elisa').token}`, vaquinha: `/v/${vaquinha.de('Diego').token}`,
       rpg: `/m/${jogador('Heitor').token}`, futsal: `/m/${futsal('Heitor').token}`,

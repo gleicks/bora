@@ -17,7 +17,7 @@ services:
       retries: 12
 
   app:
-    image: ${BORA_IMAGE:-bora:0.2.0}
+    image: ${BORA_IMAGE:-bora:0.4.0}
     build: .
     restart: unless-stopped
     init: true

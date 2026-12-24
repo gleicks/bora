@@ -8,6 +8,7 @@ import { arquivo, RAIZ } from '../links.ts';
 import { centavos, diaHora, linkWhatsApp, plural, reais, valorCampo } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
+import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { DialogoJogos } from './DialogoJogos.tsx';
 import type { DadosTurma } from './Turma.tsx';
@@ -17,7 +18,6 @@ type Participacao = BolaoCompleto['participacoes'][number];
 type Aba = 'pessoas' | 'jogos' | 'resultado' | 'historico';
 type Janela = 'participantes' | 'jogos' | 'fechar' | 'reabrir' | 'cancelar' | null;
 
-const linkTurma = (b: BolaoCompleto) => `${RAIZ}/b/${b.token}`;
 const linkPessoal = (p: Participacao) => `${RAIZ}/p/${p.token}`;
 
 function mensagemCobranca(b: BolaoCompleto, p: Participacao): string {
@@ -34,10 +34,10 @@ export function Bolao() {
   const [aba, setAba] = useState<Aba | null>(null);
   const [janela, setJanela] = useState<Janela>(null);
   const [aberta, setAberta] = useState<string | null>(null);
-  const copiar = useCopiar();
   if (!b) return <Carregando erro={erro} tentar={recarregar} />;
 
   const passou = +new Date(b.sorteioEm) <= Date.now();
+  const entradaAberta = b.status === 'aberto' && !passou && +new Date(b.pagarAte) > Date.now();
   const atual = aba ?? (b.status === 'apurado' || (b.status === 'fechado' && passou) ? 'resultado' : 'pessoas');
   const pessoa = b.participacoes.find((p) => p.id === aberta);
   const fechar = () => setJanela(null);
@@ -49,7 +49,8 @@ export function Bolao() {
           {b.status === 'aberto' && <Link to={`/boloes/${b.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
         </>}
         acoes={<>
-          <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${b.titulo}: acompanhe quem pagou, os jogos e o resultado.\n${linkTurma(b)}`, 'Link copiado. Cole na conversa da turma.')}><Link2 size={18} aria-hidden /> Copiar link da turma</button>
+          <Compartilhar caminho={`/b/${b.token}`} titulo="Compartilhar o bolão" onde="neste bolão" url={`/api/boloes/${b.id}/entrada`} aceita={b.aceitaDeFora} aberto={entradaAberta} pronto={setDados}
+            mensagem={entradaAberta ? `Bora? ${b.titulo}, ${LOTERIAS[b.loteria].nome}, cota de ${reais(b.valorCota)}. Entre até ${diaHora(b.pagarAte)}:` : `${b.titulo}: acompanhe quem pagou, os jogos e o resultado.`} />
           {b.status === 'aberto' && <button type="button" className="botao botao-faixa" onClick={() => setJanela('fechar')}><Lock size={18} aria-hidden /> Fechar bolão</button>}
           {b.status === 'fechado' && !passou && <button type="button" className="botao botao-faixa" onClick={() => setJanela('reabrir')}>Reabrir bolão</button>}
         </>} />
@@ -69,7 +70,7 @@ export function Bolao() {
         <div className="space-y-4">
           <Contas b={b} />
           {b.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line">{b.recado}</p></Papel>}
-          <TrocarLink url={`/api/boloes/${b.id}/novo-link`} de="da turma" texto="Trocar link da turma" pronto={setDados} className="botao w-full" />
+          <TrocarLink url={`/api/boloes/${b.id}/novo-link`} de="do bolão" texto="Trocar link do bolão" pronto={setDados} className="botao w-full" />
           {(b.status === 'aberto' || b.status === 'fechado') && <button type="button" className="botao botao-perigo w-full" onClick={() => setJanela('cancelar')}>Cancelar bolão</button>}
         </div>
       </main>
@@ -98,14 +99,14 @@ function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou
         {b.status === 'aberto' && !passou && <button type="button" className="botao botao-pequeno" onClick={incluir}><Plus size={18} aria-hidden /> Incluir</button>}
       </div>
       {b.status === 'aberto' && passou && <p className="nota nota-alerta mb-3">O horário do sorteio passou com o bolão aberto. Confirme quem já tinha pagado e feche o bolão. O histórico marca o que for feito agora.</p>}
-      {!lista.length && <p className="text-lapis">Ninguém no bolão ainda. Inclua as pessoas da turma para gerar o Pix de cada uma.</p>}
+      {!lista.length && <p className="text-lapis">Ninguém no bolão ainda. Toque em Compartilhar para cada um entrar sozinho, ou inclua as pessoas da turma.</p>}
       {b.status === 'aberto' && !b.pix && lista.length > 0 && <p className="nota nota-alerta mb-3">O bolão está sem chave Pix, e os amigos não verão como pagar. <Link className="link" to={`/boloes/${b.id}/editar`}>Informar uma chave</Link></p>}
       <ul className="divide-y divide-linha">
         {lista.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
             <div className="min-w-40 flex-1">
-              <button type="button" className="py-1 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => abrir(p.id)}>{p.nome}</button>
-              <p className="text-lapis">{plural(p.cotas, 'cota', 'cotas')}, {reais(p.valor)}</p>
+              <button type="button" className="-my-1.5 min-h-11 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => abrir(p.id)}>{p.nome}</button>
+              <p className="text-lapis">{plural(p.cotas, 'cota', 'cotas')}, {reais(p.valor)}{p.peloLink && <span className="block">{origem(p)}</span>}</p>
             </div>
             <Situacao pagamento={p.pagamento} encerrado={encerrado(b)} />
             <div className="ml-auto flex gap-2 empty:hidden">

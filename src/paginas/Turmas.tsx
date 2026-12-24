@@ -21,7 +21,7 @@ export function Turmas() {
   const quantos = (t: TurmaResumo) => t.boloes + dados.eventos.filter((e) => e.turmaId === t.id).length;
   const criar = usuario.podeCriarTurma && <button type="button" className={`botao ${turmas.length ? '' : 'botao-principal'}`} onClick={() => setCriando(true)}><Plus size={18} aria-hidden /> Criar turma</button>;
   return (
-    <main className="mx-auto max-w-6xl space-y-10 px-4 py-8">
+    <main className="mx-auto max-w-6xl space-y-10 px-4 py-5 sm:py-8">
       {turmas.length === 0 ? (
         <Papel className="py-12 text-center">
           <div className="mb-5 flex justify-center"><Simbolo tamanho={64} /></div>
@@ -34,11 +34,11 @@ export function Turmas() {
           <section>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h1 className="text-3xl">Turmas</h1>{criar}</div>
             <Tabela rotulo="Suas turmas" itens={turmas} chave={(t) => t.id} colunas={[
-              { titulo: 'Turma', classe: 'lg:w-[40%]', celula: (t) => <NomeLinha icone={<IconeLinha cor="#0b51ab"><UsersRound size={20} aria-hidden /></IconeLinha>} para={`/turmas/${t.id}`} titulo={t.nome} abaixo={t.descricao} /> },
-              { titulo: 'Seu papel', celula: (t) => (t.papel === 'admin' ? 'Administra' : 'Participa') },
-              { titulo: 'Pessoas', celula: (t) => t.pessoas },
-              { titulo: 'Eventos', celula: (t) => quantos(t) },
-              { titulo: 'Chave Pix', celula: (t) => (t.temPix ? 'Cadastrada' : 'Não cadastrada') },
+              { titulo: 'Turma', classe: 'lg:w-[40%]', celula: (t) => <NomeLinha icone={<IconeLinha cor="#0b51ab"><UsersRound size={20} aria-hidden /></IconeLinha>} para={`/turmas/${t.id}`} titulo={t.nome} abaixo={t.pedidos ? <span className="font-semibold text-analise">{plural(t.pedidos, 'pedido para entrar', 'pedidos para entrar')}</span> : t.descricao} /> },
+              { titulo: 'Seu papel', celular: false, celula: (t) => (t.papel === 'admin' ? 'Administra' : 'Participa') },
+              { titulo: 'Pessoas', celular: 'max-lg:pl-13 max-lg:text-lapis', celula: (t) => <>{t.pessoas}<span className="lg:hidden"> {t.pessoas === 1 ? 'pessoa' : 'pessoas'}, {plural(quantos(t), 'evento', 'eventos')}</span></> },
+              { titulo: 'Eventos', celular: false, celula: (t) => quantos(t) },
+              { titulo: 'Chave Pix', celular: false, celula: (t) => (t.temPix ? 'Cadastrada' : 'Não cadastrada') },
             ]} />
           </section>
           <section>
