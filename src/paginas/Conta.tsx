@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, useDados } from '../api.ts';
+import { RAIZ } from '../links.ts';
 import { diaHora, plural } from '../formato.ts';
 import type { ErroRegistrado } from '../../server/registro.ts';
 import { Campo, LinkPronto, Papel, useAcao, useConfirmar } from '../ui/base.tsx';
@@ -43,7 +44,7 @@ export function Conta() {
       <Papel>
         <h2 className="text-xl">Aparelhos conectados</h2>
         <p className="mt-1 mb-3 text-lapis">Perdeu o celular ou entrou em um computador que não é seu? Saia de todos de uma vez, inclusive deste.</p>
-        <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Sair de todos os aparelhos?', texto: 'Você vai precisar entrar de novo em cada um.', acao: 'Sair de todos' })) void executar(async () => { await api('POST', '/api/sair-de-todos'); location.assign('/'); }); }}>Sair de todos os aparelhos</button>
+        <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Sair de todos os aparelhos?', texto: 'Você vai precisar entrar de novo em cada um.', acao: 'Sair de todos' })) void executar(async () => { await api('POST', '/api/sair-de-todos'); location.assign(import.meta.env.BASE_URL); }); }}>Sair de todos os aparelhos</button>
       </Papel>
       {dono && <Contas key={usuario.pendentes} eu={usuario.id} />}
       {dono && <Erros />}
@@ -125,7 +126,7 @@ function Contas({ eu }: { eu: string }) {
           </li>
         ))}
       </ul>
-      {link && <LinkPronto titulo={`Nova senha para ${link.nome}`} texto="Vale uma vez, por 24 horas. Envie só para esta pessoa." link={`${location.origin}/senha/${link.token}`} mensagem="Escolha sua nova senha do BORA por aqui:" aoFechar={() => setLink(null)} />}
+      {link && <LinkPronto titulo={`Nova senha para ${link.nome}`} texto="Vale uma vez, por 24 horas. Envie só para esta pessoa." link={`${RAIZ}/senha/${link.token}`} mensagem="Escolha sua nova senha do BORA por aqui:" aoFechar={() => setLink(null)} />}
     </Papel>
   );
 }

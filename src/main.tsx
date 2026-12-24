@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useLayoutEffect, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
+import { BrowserRouter, HashRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import './estilo.css';
 import { Area } from './paginas/Area.tsx';
 import { Inicio } from './paginas/Inicio.tsx';
@@ -46,6 +46,8 @@ function AoTopo() {
   useLayoutEffect(() => { if (tipo !== 'POP') window.scrollTo(0, 0); }, [pathname, tipo]);
   return null;
 }
+/** Sem servidor, só o que vem depois do # pode mudar sem levar a um endereço que não existe. */
+const Roteador = __DEMO__ ? HashRouter : BrowserRouter;
 function Protegido({ children }: { children: ReactNode }) {
   return <Protecao local={useLocation().pathname}><Suspense fallback={<Carregando />}>{children}</Suspense></Protecao>;
 }
@@ -55,7 +57,7 @@ createRoot(document.getElementById('raiz')!).render(
     <ProvedorAviso>
     <ProvedorErro>
     <ProvedorConfirmar>
-      <BrowserRouter>
+      <Roteador>
         <AoTopo />
         <Protegido>
           <Routes>
@@ -86,10 +88,10 @@ createRoot(document.getElementById('raiz')!).render(
               <Route path="/boloes/:id" element={<Bolao />} />
               <Route path="/boloes/:id/editar" element={<FormBolao />} />
             </Route>
-            <Route path="*" element={<><header className="border-b border-linha bg-papel"><div className="mx-auto flex min-h-15 max-w-6xl items-center px-4"><a href="/" aria-label="BORA, ir para o início"><Marca /></a></div></header><NaoEncontrada /></>} />
+            <Route path="*" element={<><header className="border-b border-linha bg-papel"><div className="mx-auto flex min-h-15 max-w-6xl items-center px-4"><a href={import.meta.env.BASE_URL} aria-label="BORA, ir para o início"><Marca /></a></div></header><NaoEncontrada /></>} />
           </Routes>
         </Protegido>
-      </BrowserRouter>
+      </Roteador>
     </ProvedorConfirmar>
     </ProvedorErro>
     </ProvedorAviso>

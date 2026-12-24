@@ -1,13 +1,23 @@
 {
   "name": "bora",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "Organize churrasco, almoço, amigo secreto, aniversário, bolão e jogos com a turma.",
+  "license": "MIT",
+  "author": "Everton Soares Santos",
+  "homepage": "https://quembora.com.br",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gleicks/bora.git"
+  },
+  "bugs": "https://github.com/gleicks/bora/issues",
   "type": "module",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "dev": "node scripts/dev.ts",
+    "demo:site": "node scripts/demo-site.ts",
     "demo": "vite build --logLevel warn && node scripts/demo.ts",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.ts",

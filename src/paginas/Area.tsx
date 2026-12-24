@@ -2,6 +2,7 @@ import { UserRound, UsersRound } from 'lucide-react';
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import type { verConta } from '../../server/auth.ts';
+import { CONTA_DEMO } from '../../shared/demo.ts';
 import { EVENTOS, INFO_MODULOS, type Modulo } from '../../shared/modulos.ts';
 import { api, useDados } from '../api.ts';
 import { Campo, Carregando, useAcao } from '../ui/base.tsx';
@@ -26,6 +27,7 @@ export function Area() {
   if (usuario) {
     return (
       <>
+        {__DEMO__ && <p className="bg-tinta px-4 py-2 text-center text-[0.9375rem] text-white">Demonstração com dados inventados. Nada do que você mudar é salvo. <a href="/" className="font-semibold whitespace-nowrap underline underline-offset-3">Voltar ao site</a></p>}
         <Navegacao usuario={usuario} aberto={modulo} />
         {/* O cabeçalho continua na tela enquanto a página chega. */}
         <Suspense fallback={<Carregando />}><Outlet context={{ usuario, setDados, setModulo }} /></Suspense>
@@ -68,7 +70,7 @@ function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | nul
           <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta
             {usuario.pendentes > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">Pedidos de conta: </span>{usuario.pendentes}</span>}
           </NavLink>
-          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 text-lapis max-sm:px-1.5 max-sm:text-[0.9375rem] underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign('/'); })}>Sair</button>
+          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 text-lapis max-sm:px-1.5 max-sm:text-[0.9375rem] underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign(import.meta.env.BASE_URL); })}>Sair</button>
         </nav>
       </div>
     </header>
@@ -135,6 +137,17 @@ function Entrar({ pronto }: { pronto: (u: Usuario) => void }) {
       </Entrada>
     );
   }
+  if (__DEMO__) {
+    return (
+      <Entrada>
+        <h1 className="mb-3 text-3xl">Entrar na demonstração</h1>
+        <p className="mb-5">As pessoas e os valores são inventados. Abra o que quiser: nada do que você mudar é salvo. O calendário está parado em {new Date().toLocaleDateString('pt-BR', { dateStyle: 'long' })}.</p>
+        <p className="nota mb-5">E-mail: <strong>{CONTA_DEMO.email}</strong><br />Senha: <strong>{CONTA_DEMO.senha}</strong></p>
+        <FormEntrar pronto={pronto} pedirCodigo={() => setTela('codigo')} conta={CONTA_DEMO} />
+        <p className="mt-6 text-center"><a className="link inline-flex min-h-11 items-center" href="/">Voltar ao site</a></p>
+      </Entrada>
+    );
+  }
   const criar = tela === 'criar';
   return (
     <Entrada>
@@ -193,7 +206,8 @@ export function Entrada({ children }: { children: ReactNode }) {
   );
 }
 
-export function FormEntrar({ pronto, pedirCodigo }: { pronto: (u: Usuario) => void; pedirCodigo: () => void }) {
+/** `conta` já vem preenchida, na demonstração. */
+export function FormEntrar({ pronto, pedirCodigo, conta }: { pronto: (u: Usuario) => void; pedirCodigo: () => void; conta?: { email: string; senha: string } }) {
   const { ocupado, executar } = useAcao();
   function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -206,8 +220,8 @@ export function FormEntrar({ pronto, pedirCodigo }: { pronto: (u: Usuario) => vo
   }
   return (
     <form onSubmit={enviar} className="space-y-4">
-      <Campo rotulo="E-mail"><input className="campo" name="email" type="email" autoComplete="username" required /></Campo>
-      <Campo rotulo="Senha"><input className="campo" name="senha" type="password" autoComplete="current-password" required /></Campo>
+      <Campo rotulo="E-mail"><input className="campo" name="email" type="email" autoComplete="username" defaultValue={conta?.email} required /></Campo>
+      <Campo rotulo="Senha"><input className="campo" name="senha" type="password" autoComplete="current-password" defaultValue={conta?.senha} required /></Campo>
       <button className="botao botao-principal w-full" disabled={ocupado}>{ocupado ? 'Entrando' : 'Entrar'}</button>
     </form>
   );

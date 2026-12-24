@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { BolaoCompleto, BolaoPublico } from '../../server/boloes.ts';
 import { LOTERIAS, trevosDe } from '../../shared/loterias.ts';
+import { arquivo } from '../links.ts';
 import { diaHora, diaLongo, falta, hora, plural, reais } from '../formato.ts';
 import { NOME_STATUS, Papel } from './base.tsx';
 import { NOME_EXTRA } from '../paginas/Resultados.tsx';
@@ -110,10 +111,10 @@ export function Bilhetes({ b, url, acao }: { b: B; url: (id: string) => string; 
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       {b.bilhetes.map((a, i) => (
         <li key={a.id}>
-          <a href={url(a.id)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-linha bg-balcao">
+          <a href={arquivo(url(a.id))} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-linha bg-balcao">
             {a.mime === 'application/pdf'
               ? <span className="grid aspect-[3/4] place-items-center font-semibold">Abrir PDF {i + 1}</span>
-              : <img src={url(a.id)} alt={`Foto ${i + 1} do bilhete oficial`} loading="lazy" className="aspect-[3/4] w-full object-cover" />}
+              : <img src={arquivo(url(a.id))} alt={`Foto ${i + 1} do bilhete oficial`} loading="lazy" className="aspect-[3/4] w-full object-cover" />}
           </a>
           {a.aposSorteio && <p className="mt-1 text-[0.9375rem] font-bold text-falta">Publicada depois do sorteio</p>}
           {acao?.(a.id)}

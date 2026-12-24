@@ -10,7 +10,7 @@ ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json ./
+COPY package.json LICENSE CREDITOS.md ./
 COPY shared ./shared
 COPY server ./server
 USER node

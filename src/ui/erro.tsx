@@ -46,7 +46,7 @@ export function NaoEncontrada({ mensagem = 'Confira se o link foi copiado inteir
       <p aria-hidden className="mb-8 flex items-center justify-center gap-3 font-marca text-[clamp(6rem,30vw,10rem)] leading-none text-caneta"><span>4</span><Simbolo tamanho="0.72em" /><span>4</span></p>
       <h1 className="text-3xl">Página não encontrada</h1>
       <p className="mt-3 text-lg text-lapis">{mensagem}</p>
-      <a href="/" className="botao botao-principal mt-6"><House size={18} aria-hidden /> Ir para o início</a>
+      <a href={import.meta.env.BASE_URL} className="botao botao-principal mt-6"><House size={18} aria-hidden /> Ir para o início</a>
     </main>
   );
 }

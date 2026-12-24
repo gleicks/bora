@@ -25,11 +25,27 @@ function comprimir(): Plugin {
   };
 }
 
-export default defineConfig({
-  define: { __VERSAO__: JSON.stringify(version) },
-  plugins: [react(), tailwindcss(), comprimir()],
+/** A licença das fontes pede que o texto dela acompanhe os arquivos. A das bibliotecas sai em licencas.md. */
+const licencaFontes = (): Plugin => ({
+  name: 'licenca-fontes', apply: 'build',
+  generateBundle() {
+    const textos = ['@fontsource-variable/onest', '@fontsource/bakbak-one'].map((f) => readFileSync(new URL(`./node_modules/${f}/LICENSE`, import.meta.url), 'utf8'));
+    this.emitFile({ type: 'asset', fileName: 'licencas-fontes.txt', source: textos.join('\n\n') });
+  },
+});
+
+/** A demonstração troca a entrada pela que não usa servidor, e dispensa a instalação como aplicativo. */
+const paginaDemo = (): Plugin => ({
+  name: 'pagina-demo',
+  transformIndexHtml: { order: 'pre', handler: (html) => html.replace('/src/main.tsx', '/src/demo.ts').replace(/.*rel="manifest".*\r?\n/, '').replace('<title>BORA</title>', '<title>Demonstração do BORA</title>') },
+});
+
+export default defineConfig(({ mode }) => ({
+  define: { __VERSAO__: JSON.stringify(version), __DEMO__: String(mode === 'demo') },
+  // O Cloudflare comprime sozinho os arquivos da demonstração.
+  plugins: [react(), tailwindcss(), licencaFontes(), mode === 'demo' ? paginaDemo() : comprimir()],
   // Fontes embutidas em data: seriam barradas pela política de segurança do servidor.
-  build: { assetsInlineLimit: 0 },
+  build: { assetsInlineLimit: 0, license: { fileName: 'licencas.md' } },
   // O servidor compara Origin com Host. O atalho em texto do Vite trocaria o Host e barraria todo envio.
   server: { proxy: { '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false } } },
-});
+}));

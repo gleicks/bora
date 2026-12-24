@@ -1,6 +1,12 @@
 # BORA
 
-Sistema para amigos e famílias organizarem os eventos do ano. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **Games** (RPG, tabuleiro, cartas, futebol, futsal, vôlei e outros). As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
+[![Testes](https://github.com/gleicks/bora/actions/workflows/testes.yml/badge.svg)](https://github.com/gleicks/bora/actions/workflows/testes.yml)
+
+Sistema para amigos e famílias organizarem os eventos do ano. Quem é convidado responde, paga e envia o comprovante por um link, sem criar conta. Você instala no seu servidor, e só entra quem for convidado ou aprovado. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **Games** (RPG, tabuleiro, cartas, futebol, futsal, vôlei e outros). As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
+
+![Página de uma turma, com os próximos eventos e o que falta resolver](docs/turma.webp)
+
+Está em desenvolvimento, e é um projeto pessoal e sem fins lucrativos. Para experimentar no computador, veja [Ver a demonstração](#ver-a-demonstração).
 
 ## Turmas e contas
 
@@ -118,18 +124,30 @@ Endereços que não existem respondem 404, com uma página própria. Uma tela no
 Precisa só do Node.js 24 (ou 22.18 em diante). Usa dados fictícios em memória.
 
 ```sh
+git clone https://github.com/gleicks/bora.git
+cd bora
 npm ci
 npm run demo
 ```
 
 O terminal mostra o endereço, as duas contas de demonstração e os links.
 
+### A demonstração da landing page
+
+`quembora.com.br/demo` usa as mesmas telas, mas sem servidor nem banco: as respostas ficam gravadas em um arquivo, e nada do que o visitante muda é salvo. O relógio dela fica parado no dia da gravação, para os eventos não vencerem.
+
+```sh
+npm run demo:site
+```
+
+O comando grava tudo em `../bora-site/public/demo`, então os dois repositórios precisam estar na mesma pasta. Rode a cada versão nova e publique o site de novo. Ele consulta os últimos resultados das loterias, e por isso precisa de internet.
+
 ## Instalar no servidor (Portainer e Nginx Proxy Manager)
 
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:0.1.0 .
+   docker build --tag bora:0.2.0 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
@@ -142,7 +160,7 @@ O terminal mostra o endereço, as duas contas de demonstração e os links.
    docker exec bora-app-1 node server/conferir-caixa.ts
    ```
 
-Se houver outro proxy antes do Nginx, como um túnel da Cloudflare, defina `PROXIES=2`. Isso mantém correto o limite de tentativas de senha por endereço.
+Se houver outro proxy antes do Nginx, como a nuvem laranja ou um túnel do Cloudflare, defina `PROXIES=2`. Isso mantém correto o limite de tentativas de senha por endereço.
 
 ### Entrar com o Google
 
@@ -207,7 +225,7 @@ O número fica no `package.json` e aparece na tela de entrada. Toda atualizaçã
 | Função ou módulo novo | 0.0.3 → 0.1.0 |
 | Lançamento, ou mudança que exige ação de quem instala | 0.1.0 → 1.0.0 |
 
-Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo.
+Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.2.0`, com o número novo.
 
 | Pasta | Conteúdo |
 | --- | --- |
@@ -216,3 +234,11 @@ Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque
 | `src/` | Interface em React e Tailwind |
 
 Quando a Caixa reajustar preços, altere só `shared/loterias.ts`. O atalho da Mega da Virada fica em `src/paginas/FormBolao.tsx` e some sozinho depois do sorteio.
+
+## Contribuir
+
+Veja [CONTRIBUTING.md](CONTRIBUTING.md). Para avisar sobre uma falha de segurança, siga o [SECURITY.md](SECURITY.md), sem abrir issue.
+
+## Licença
+
+[MIT](LICENSE). As fontes, os ícones e as bibliotecas de outros projetos estão em [CREDITOS.md](CREDITOS.md).

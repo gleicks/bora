@@ -2,6 +2,10 @@ node_modules
 dist
 .git
 .env
+.env.*
 *.dump
 .dados-dev
 docs
+.github
+graft
+tests

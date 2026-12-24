@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { BolaoCompleto } from '../../server/boloes.ts';
 import { LOTERIAS } from '../../shared/loterias.ts';
 import { api, useDados } from '../api.ts';
+import { arquivo, RAIZ } from '../links.ts';
 import { centavos, diaHora, linkWhatsApp, plural, reais, valorCampo } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
@@ -16,8 +17,8 @@ type Participacao = BolaoCompleto['participacoes'][number];
 type Aba = 'pessoas' | 'jogos' | 'resultado' | 'historico';
 type Janela = 'participantes' | 'jogos' | 'fechar' | 'reabrir' | 'cancelar' | null;
 
-const linkTurma = (b: BolaoCompleto) => `${location.origin}/b/${b.token}`;
-const linkPessoal = (p: Participacao) => `${location.origin}/p/${p.token}`;
+const linkTurma = (b: BolaoCompleto) => `${RAIZ}/b/${b.token}`;
+const linkPessoal = (p: Participacao) => `${RAIZ}/p/${p.token}`;
 
 function mensagemCobranca(b: BolaoCompleto, p: Participacao): string {
   const l = LOTERIAS[b.loteria];
@@ -148,8 +149,8 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
         {p.comprovantes.map((c, i) => (
           <figure key={c.id}>
             <figcaption className="mb-1 text-lapis">Comprovante de {diaHora(c.em)}{i > 0 && ' (anterior)'}</figcaption>
-            <a href={`/api/arquivos/${c.id}`} target="_blank" rel="noreferrer" className="block rounded-xl border border-linha bg-balcao p-2">
-              {c.mime === 'application/pdf' ? <span className="link block p-4 text-center">Abrir PDF</span> : <img src={`/api/arquivos/${c.id}`} alt={`Comprovante de ${p.nome}`} className="mx-auto max-h-80 object-contain" />}
+            <a href={arquivo(`/api/arquivos/${c.id}`)} target="_blank" rel="noreferrer" className="block rounded-xl border border-linha bg-balcao p-2">
+              {c.mime === 'application/pdf' ? <span className="link block p-4 text-center">Abrir PDF</span> : <img src={arquivo(`/api/arquivos/${c.id}`)} alt={`Comprovante de ${p.nome}`} className="mx-auto max-h-80 object-contain" />}
             </a>
           </figure>
         ))}

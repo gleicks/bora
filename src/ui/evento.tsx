@@ -7,6 +7,7 @@ import { FONTE_CHURRASCO } from '../../shared/churrasco.ts';
 import { JOGOS, maiuscula, mestreJoga, termos, type Jogo } from '../../shared/jogos.ts';
 import { EVENTOS, type Modulo, type TipoEvento } from '../../shared/modulos.ts';
 import { api } from '../api.ts';
+import { arquivo } from '../links.ts';
 import { diaHora, diaLongo, falta, hora, plural, reais } from '../formato.ts';
 import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, type DadosPix } from './base.tsx';
 
@@ -200,7 +201,7 @@ export function Pagamentos({ lista, url, anexo, setDados, travado }: { lista: Pa
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
             <div className="min-w-40 flex-1">
               <p className="text-lg leading-tight font-semibold">{p.de}{p.para && <span className="font-normal"> paga a {p.para}</span>}</p>
-              <p className="text-lapis">{reais(p.valor)}{p.comprovantes.map((c, i) => <span key={c.id}>, <a className="link" href={anexo(c.id)} target="_blank" rel="noreferrer">{i ? 'comprovante anterior' : 'ver comprovante'}</a></span>)}</p>
+              <p className="text-lapis">{reais(p.valor)}{p.comprovantes.map((c, i) => <span key={c.id}>, <a className="link" href={arquivo(anexo(c.id))} target="_blank" rel="noreferrer">{i ? 'comprovante anterior' : 'ver comprovante'}</a></span>)}</p>
             </div>
             <Situacao pagamento={p.situacao} encerrado={false} />
             {!travado && (

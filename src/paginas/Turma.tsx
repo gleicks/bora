@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { ResumoEvento } from '../../server/eventos.ts';
 import { api, useDados } from '../api.ts';
+import { RAIZ } from '../links.ts';
 import { diaHora, plural, telefone } from '../formato.ts';
 import { Abas, Campo, CamposPix, Carregando, Dialogo, LinkPronto, Papel, useAcao, useConfirmar, type DadosPix } from '../ui/base.tsx';
 import { deBolao, deEvento, porData, quadroDe, TabelaCampanhas, TabelaMarcados, type CampanhaResumo } from '../ui/listas.tsx';
@@ -123,7 +124,7 @@ export function Turma() {
       {editando && <EditarPessoa comNiver={usuario.modulos.includes('aniversario')} g={g} p={editando} aoFechar={() => setEditando(null)} pronto={recarregar} convidar={() => convidar(editando)} />}
       {convite && <LinkPronto titulo={convite.para ? `Convite para ${convite.para}` : 'Convite da turma'} aoFechar={() => setConvite(null)}
         texto={convite.para ? 'Vale uma vez, por 7 dias. Envie só para esta pessoa.' : 'Vale por 7 dias. Quem tiver o link pode entrar na turma.'}
-        link={`${location.origin}/convite/${convite.token}`} mensagem={`Bora? Entre na turma ${g.nome}:`} />}
+        link={`${RAIZ}/convite/${convite.token}`} mensagem={`Bora? Entre na turma ${g.nome}:`} />}
     </>
   );
 }

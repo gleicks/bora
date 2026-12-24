@@ -5,6 +5,7 @@ import type { CampanhaCompleta } from '../../server/campanhas.ts';
 import { descreverJogo, IDS_JOGOS, JOGOS, maiuscula, mestreJoga, novoJogo, termos, type Jogo } from '../../shared/jogos.ts';
 import { descreverRegra, FREQUENCIAS, proximasDatas, type Frequencia } from '../../shared/sessoes.ts';
 import { api, useDados } from '../api.ts';
+import { RAIZ } from '../links.ts';
 import { diaHora, diaLongo, doCampo, hora, linkWhatsApp, paraCampo, plural } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Faixa, Local, papelNoJogo } from '../ui/evento.tsx';
@@ -92,7 +93,7 @@ function Jogadores({ k, setDados }: Props) {
       <p className="mb-2 text-lapis">Cada um tem um link só, que serve para todas as {t.encontros}.</p>
       <ul className="divide-y divide-linha">
         {k.jogadores.map((j) => {
-          const link = `${location.origin}/m/${j.token}`;
+          const link = `${RAIZ}/m/${j.token}`;
           return (
             <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
               <p className="min-w-40 flex-1"><span className="text-lg leading-tight font-semibold">{j.nome}</span><span className="block text-lapis empty:hidden">{papelNoJogo(k.jogo, j)}</span></p>

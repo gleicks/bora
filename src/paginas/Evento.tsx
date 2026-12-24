@@ -5,6 +5,7 @@ import type { EventoGestao } from '../../server/eventos.ts';
 import { termos } from '../../shared/jogos.ts';
 import { CATEGORIAS, EVENTOS, moduloDe, type Categoria } from '../../shared/modulos.ts';
 import { api, useDados } from '../api.ts';
+import { RAIZ } from '../links.ts';
 import { centavos, diaHora, doCampo, linkWhatsApp, plural, reais } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
@@ -16,7 +17,7 @@ type Convidado = EventoGestao['convidados'][number];
 type Aba = 'pessoas' | 'itens' | 'contas' | 'sorteio' | 'presentes' | 'contribuicoes' | 'resumo' | 'historico';
 type Props = { e: EventoGestao; setDados: (e: EventoGestao) => void };
 
-const linkPessoal = (c: Convidado) => `${location.origin}/v/${c.token}`;
+const linkPessoal = (c: Convidado) => `${RAIZ}/v/${c.token}`;
 function mensagem(e: EventoGestao, c: Convidado): string {
   const oi = `Oi, ${c.nome.split(' ')[0]}!`;
   const fim = `\n${linkPessoal(c)}\n\nEste link é só seu.`;
@@ -33,7 +34,7 @@ function resumoDoEvento(e: EventoGestao): string {
   const soltos = e.itens.filter((i) => !i.responsavelId).map((i) => i.nome + (i.quantidade && ` (${i.quantidade})`)).join(', ');
   const linha = (titulo: string, texto: string) => texto && `*${titulo}:* ${texto}`;
   return [`*${e.titulo}*`, `${diaHora(e.em)}${e.local && `, em ${e.local}`}`, '', linha('Vão', nomes('vou')), linha('Talvez', nomes('talvez')), linha('Falta responder', nomes(null)), linha('Ninguém assumiu', soltos),
-    e.token && `\nVeja tudo: ${location.origin}/e/${e.token}`].filter((l, i) => l || i === 2).join('\n');
+    e.token && `\nVeja tudo: ${RAIZ}/e/${e.token}`].filter((l, i) => l || i === 2).join('\n');
 }
 
 export function Evento() {
@@ -63,7 +64,7 @@ export function Evento() {
           {marcado && <Link to={`/eventos/${e.id}/editar`} className="botao botao-faixa botao-pequeno"><Pencil size={16} aria-hidden /> Editar</Link>}
         </>}
         acoes={<>
-          {e.token && <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${e.titulo}, ${diaHora(e.em)}. Veja quem vai:\n${location.origin}/e/${e.token}`, 'Link copiado. Cole na conversa da turma.')}><Link2 size={18} aria-hidden /> Copiar link do evento</button>}
+          {e.token && <button type="button" className="botao botao-faixa-cheio" onClick={() => void copiar(`${e.titulo}, ${diaHora(e.em)}. Veja quem vai:\n${RAIZ}/e/${e.token}`, 'Link copiado. Cole na conversa da turma.')}><Link2 size={18} aria-hidden /> Copiar link do evento</button>}
           {e.meuToken && <Link className={`botao ${e.token ? 'botao-faixa' : 'botao-faixa-cheio'}`} to={`/v/${e.meuToken}`} state={{ app: true, gerir: `/eventos/${e.id}` }}><UserRound size={18} aria-hidden /> Minha página</Link>}
           {marcado && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: 'Encerrar?', texto: 'As respostas e a lista param de mudar. Os pagamentos continuam funcionando, e dá para reabrir.', acao: 'Encerrar' })) void situacao('encerrado', 'Encerrado.'); }}>Encerrar</button>}
           {(e.status === 'encerrado' || (e.status === 'cancelado' && !e.campanha)) && <button type="button" className="botao botao-faixa" disabled={ocupado} onClick={() => void situacao('marcado', 'Reaberto.')}>Reabrir</button>}
