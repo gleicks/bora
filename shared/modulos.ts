@@ -6,12 +6,12 @@ export const MODULOS = ['boloes', 'churrasco', 'almoco', 'amigo', 'aniversario',
 export type Modulo = (typeof MODULOS)[number];
 export const moduloDe = (t: TipoEvento): Modulo => (t === 'festa' || t === 'vaquinha' ? 'aniversario' : t === 'jogo' ? 'games' : t);
 
-/** Na ordem do cabeçalho. `cor` é a cor exata da peça na logo; `curto` é o nome no celular. */
-export const INFO_MODULOS: { id: Modulo; nome: string; curto?: string; cor: string; tipos: TipoEvento[] }[] = [
+/** Na ordem do cabeçalho. `cor` é a cor exata da peça na logo. */
+export const INFO_MODULOS: { id: Modulo; nome: string; cor: string; tipos: TipoEvento[] }[] = [
   { id: 'churrasco', nome: 'Churrasco', cor: '#fe6b43', tipos: ['churrasco'] },
   { id: 'almoco', nome: 'Almoço', cor: '#fcae31', tipos: ['almoco'] },
-  { id: 'amigo', nome: 'Amigo secreto', curto: 'Amigo', cor: '#118f68', tipos: ['amigo'] },
-  { id: 'aniversario', nome: 'Aniversário', curto: 'Niver', cor: '#f55c86', tipos: ['festa', 'vaquinha'] },
+  { id: 'amigo', nome: 'Amigo secreto', cor: '#118f68', tipos: ['amigo'] },
+  { id: 'aniversario', nome: 'Aniversário', cor: '#f55c86', tipos: ['festa', 'vaquinha'] },
   { id: 'boloes', nome: 'Bolões', cor: '#2776df', tipos: [] },
   { id: 'games', nome: 'Games', cor: '#8147c7', tipos: ['jogo'] },
 ];
@@ -37,5 +37,12 @@ export function lerModulos(texto: string | undefined, publico: boolean): Modulo[
   return pedidos.length ? MODULOS.filter((m) => pedidos.includes(m)) : MODULOS.filter((m) => !(publico && m === 'boloes'));
 }
 
+/** O que um prato pode conter. São os casos mais comuns nas restrições alimentares, e não a lista completa de alergênicos. */
+export const CONTEM = { gluten: 'Glúten', leite: 'Leite', ovo: 'Ovo', amendoim: 'Amendoim', castanhas: 'Castanhas', mar: 'Peixe ou frutos do mar', soja: 'Soja', carne: 'Carne' } as const;
+export type Contem = keyof typeof CONTEM;
+
 export const CATEGORIAS = { prato: 'Prato principal', acompanhamento: 'Acompanhamentos', sobremesa: 'Sobremesa', bebida: 'Bebidas', item: 'Quem leva o quê' } as const;
 export type Categoria = keyof typeof CATEGORIAS;
+/** Partes do cardápio que ninguém assumiu. Com a lista ainda vazia, não há o que avisar. */
+export const semNinguem = (itens: { categoria: Categoria; responsavel: string | null }[]): Categoria[] =>
+  (itens.length ? (['prato', 'acompanhamento', 'sobremesa', 'bebida'] as const).filter((c) => !itens.some((i) => i.categoria === c && i.responsavel)) : []);

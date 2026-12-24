@@ -52,6 +52,12 @@ export const IDS_LOTERIAS = Object.keys(LOTERIAS) as LoteriaId[];
 
 export const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
+/** O concurso da Mega-Sena sorteado na virada do ano. Leva o nome do ano que termina. A Caixa não marca este concurso na consulta: o que o distingue é a data. */
+export function megaDaVirada(id: LoteriaId, data: string): string | null {
+  const d = /^(\d{4})-(12-31|01-01)$/.exec(data);
+  return id === 'megasena' && d ? `Mega da Virada ${d[2] === '12-31' ? d[1] : Number(d[1]) - 1}` : null;
+}
+
 export function combinacoes(n: number, k: number): number {
   if (k < 0 || k > n) return 0;
   let r = 1;

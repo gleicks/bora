@@ -14,12 +14,22 @@ export function tipoReal(b: Buffer): string | null {
   return null;
 }
 
-export async function gravarArquivo(q: Consulta, d: { bolaoId: string; participacaoId?: string; corpo: unknown; aposSorteio?: boolean }) {
-  const mime = Buffer.isBuffer(d.corpo) ? tipoReal(d.corpo) : null;
+function conferir(corpo: unknown): { mime: string; corpo: Buffer } {
+  const mime = Buffer.isBuffer(corpo) ? tipoReal(corpo) : null;
   if (!mime) throw new Aviso('Envie uma foto (JPG, PNG ou WebP) ou um PDF.');
-  const corpo = d.corpo as Buffer;
+  return { mime, corpo: corpo as Buffer };
+}
+
+export async function gravarArquivo(q: Consulta, d: { bolaoId: string; participacaoId?: string; corpo: unknown; aposSorteio?: boolean }) {
+  const { mime, corpo } = conferir(d.corpo);
   await q('INSERT INTO arquivos (bolao_id, participacao_id, mime, tamanho, conteudo, apos_sorteio) VALUES ($1, $2, $3, $4, $5, $6)',
     [d.bolaoId, d.participacaoId ?? null, mime, corpo.length, corpo, d.aposSorteio ?? false]);
+}
+
+/** Comprovante de um pagamento ou nota de um gasto, em um evento. */
+export async function gravarAnexo(q: Consulta, d: { eventoId: string; pagamentoId?: string; despesaId?: string; corpo: unknown }) {
+  const { mime, corpo } = conferir(d.corpo);
+  await q('INSERT INTO anexos (evento_id, pagamento_id, despesa_id, mime, tamanho, conteudo) VALUES ($1, $2, $3, $4, $5, $6)', [d.eventoId, d.pagamentoId ?? null, d.despesaId ?? null, mime, corpo.length, corpo]);
 }
 
 export function enviarArquivo(reply: FastifyReply, arquivo: { mime: string; conteudo: Uint8Array } | undefined) {

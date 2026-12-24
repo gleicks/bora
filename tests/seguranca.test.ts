@@ -5,7 +5,7 @@ import { criarApp } from '../server/app.ts';
 import { criarPrimeiroUsuario } from '../server/auth.ts';
 import { migrar } from '../server/db.ts';
 import { bancoEmbutido } from '../scripts/pglite.ts';
-import { arquivoAgenda, linkGoogleAgenda } from '../shared/agenda.ts';
+import { arquivoAgenda, linkAgendaDoCelular, linkGoogleAgenda } from '../shared/agenda.ts';
 
 const db = bancoEmbutido();
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -192,7 +192,7 @@ test('convidado oferece um item, evento cancelado reabre e repetir copia pessoas
   assert.deepEqual(outro.restricoesSorteio.map((r: any) => [r.de, r.para]), [['Ana Prado', 'Beto Reis']]);
 });
 
-test('sessão com recado próprio não some quando a regra da campanha muda; sessão cancelada não volta', async () => {
+test('sessão com recado ou local próprio não some quando a regra da campanha muda; sessão cancelada não volta', async () => {
   const t = await turmaCom();
   const regra = { nome: 'K', jogo: 'rpg', mestreId: t.p.Dono, inicio: daqui(24), frequencia: 'semanal' };
   const { id: k } = await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { ...regra, jogadorIds: [] });
@@ -200,6 +200,11 @@ test('sessão com recado próprio não some quando a regra da campanha muda; ses
   await ok(dono, 'PUT', `/api/eventos/${s[1].id}`, { titulo: 'K', em: s[1].em, recado: 'Levar dados' });
   const depois = await ok(dono, 'PUT', `/api/campanhas/${k}`, { ...regra, inicio: daqui(30) });
   assert.ok(depois.sessoes.some((x: any) => x.id === s[1].id));
+  // Só o local foi escolhido à mão: a data é daquele encontro, e não da regra.
+  const outra = depois.sessoes.at(-1);
+  await ok(dono, 'PUT', `/api/eventos/${outra.id}`, { titulo: 'K', em: outra.em, local: 'Casa do Beto' });
+  const mudou = await ok(dono, 'PUT', `/api/campanhas/${k}`, { ...regra, inicio: daqui(40) });
+  assert.equal(mudou.sessoes.find((x: any) => x.id === outra.id)?.local, 'Casa do Beto');
   await ok(dono, 'POST', `/api/eventos/${s[1].id}/situacao`, { status: 'cancelado', motivo: 'feriado' });
   await recusa(409, /não volta/, dono, 'POST', `/api/eventos/${s[1].id}/situacao`, { status: 'marcado' });
 });
@@ -211,5 +216,11 @@ test('agenda: horário em UTC, texto protegido e linhas curtas', () => {
   assert.ok(ics.split('\r\n').every((l) => Buffer.byteLength(l) <= 75));
   const inteiro = ics.replaceAll('\r\n ', '');
   assert.ok(inteiro.includes('SUMMARY:Churrasco\\; do Zé\\, com ação') && inteiro.includes('LOCATION:Rua A\\, 10\\nFundos'));
+  const festa = arquivoAgenda({ ...c, titulo: '🎉'.repeat(40) });
+  assert.ok(festa.split('\r\n').every((l) => Buffer.byteLength(l) <= 75), 'emoji ocupa quatro bytes');
+  assert.ok(festa.replaceAll('\r\n ', '').includes(`SUMMARY:${'🎉'.repeat(40)}\r\n`));
   assert.match(linkGoogleAgenda(c), /dates=20261231T230000Z%2F20270101T020000Z/);
+  const celular = linkAgendaDoCelular(c);
+  assert.match(celular, new RegExp(`^bora://agenda\\?titulo=[^&+]+&inicio=${Date.UTC(2026, 11, 31, 23)}&fim=${Date.UTC(2027, 0, 1, 2)}&`));
+  assert.equal(decodeURIComponent(celular.split('titulo=')[1].split('&')[0]), c.titulo);
 });

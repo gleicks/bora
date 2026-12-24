@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.apk
+# Gerada por npm run demo:android.
+app/src/main/assets/demo/

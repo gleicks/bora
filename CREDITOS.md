@@ -16,6 +16,7 @@ O código do BORA está sob a [licença MIT](LICENSE). O que vem de outros proje
 | --- | --- |
 | Servidor | [Node.js](https://nodejs.org), [Fastify](https://fastify.dev) e os complementos `cookie`, `helmet`, `rate-limit` e `static`, [node-postgres](https://node-postgres.com) e [PostgreSQL](https://www.postgresql.org) |
 | Interface | [React](https://react.dev), [React Router](https://reactrouter.com), [Tailwind CSS](https://tailwindcss.com), [node-qrcode](https://github.com/soldair/node-qrcode) |
+| Aplicativo de Android | Só o Android e o WebView do sistema. Montado com [Gradle](https://gradle.org), cujo iniciador (`android/gradlew` e `gradle-wrapper.jar`) vem junto, sob a licença Apache 2.0 |
 | Montagem e testes | [Vite](https://vite.dev), [TypeScript](https://www.typescriptlang.org), [PGlite](https://pglite.dev) |
 
 Os textos completos das licenças do que vai para o navegador são reunidos em `licencas.md` e `licencas-fontes.txt` a cada `npm run build`. As do servidor ficam na pasta de cada pacote, em `node_modules`.

@@ -1,13 +1,13 @@
-import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { ResultadoCaixa } from '../../server/caixa.ts';
-import { LOTERIAS, type Loteria, type LoteriaId } from '../../shared/loterias.ts';
+import { acertouExtra, contarAcertos, LOTERIAS, premioEstimado, trevosDe, validarJogo, type Loteria, type LoteriaId } from '../../shared/loterias.ts';
 import { ErroApi, useDados } from '../api.ts';
-import { diaDe, plural, reais, reaisCurto } from '../formato.ts';
-import { Campo, Carregando, Papel } from '../ui/base.tsx';
+import { diaDe, emLista, plural, reais, reaisCurto } from '../formato.ts';
+import { Campo, Carregando, Dialogo, Papel } from '../ui/base.tsx';
 import { Trevo } from '../ui/marca.tsx';
-import { Sorteados } from '../ui/volante.tsx';
+import { CampoExtra, Sorteados, VolanteMarcar } from '../ui/volante.tsx';
 
 export interface ItemResultado { loteria: LoteriaId; resultado: ResultadoCaixa | null }
 export const NOME_EXTRA = { mes: 'Mês da sorte', time: 'Time do coração', trevos: 'Trevos' } as const;
@@ -55,7 +55,7 @@ export function CartaoResultado({ loteria, resultado: r }: ItemResultado) {
 export function Resultados() {
   const { dados, erro, recarregar } = useDados<ItemResultado[]>('/api/loterias');
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
+    <main className="mx-auto max-w-6xl px-4 py-5 sm:py-8">
       <h1 className="text-3xl">Resultados</h1>
       <p className="mt-1 mb-6 text-lapis">Último concurso de cada loteria.</p>
       {!dados ? <Carregando erro={erro} tentar={recarregar} />
@@ -71,8 +71,49 @@ export function Resultado() {
   return <Concurso key={l.id} l={l} concurso={concurso} />;
 }
 
+/** O que um jogo fez neste sorteio, em uma frase. */
+function acertosDe(l: Loteria, jogo: { dezenas: number[]; extra: string | null }, r: ResultadoCaixa): string {
+  const em = (sorteio: number[]) => plural(contarAcertos(l, jogo.dezenas, sorteio), 'acerto', 'acertos');
+  const trevos = trevosDe(r.extra).filter((t) => trevosDe(jogo.extra).includes(t)).length;
+  return emLista([
+    r.dezenas2 ? `${em(r.dezenas)} no primeiro sorteio` : em(r.dezenas),
+    ...(r.dezenas2 ? [`${em(r.dezenas2)} no segundo`] : []),
+    ...(l.extra === 'trevos' ? [plural(trevos, 'trevo certo', 'trevos certos')] : []),
+    ...(acertouExtra(l, jogo.extra, r.extra) ? [l.extra === 'mes' ? 'o mês da sorte' : 'o time do coração'] : []),
+  ]);
+}
+
+/** Confere na tela um jogo que não está em nenhum bolão. */
+function ConferirJogo({ l, r, aoFechar }: { l: Loteria; r: ResultadoCaixa; aoFechar: () => void }) {
+  const [marcados, setMarcados] = useState<(number | null)[]>([]);
+  const [extra, setExtra] = useState('');
+  const dezenas = marcados.filter((n): n is number => n !== null);
+  let jogo: ReturnType<typeof validarJogo> | null = null;
+  let falta = '';
+  try { jogo = validarJogo(l, { dezenas, extra }); } catch (e) { falta = (e as Error).message; }
+  const premio = jogo && premioEstimado(l, [jogo], r);
+  return (
+    <Dialogo titulo={`Conferir um jogo da ${l.nome}`} aoFechar={aoFechar} largo>
+      <div className="space-y-5">
+        <p>Marque os números do seu bilhete para o concurso {r.concurso}. Nada fica salvo.</p>
+        <VolanteMarcar l={l} marcados={marcados} mudar={setMarcados} />
+        <CampoExtra l={l} extra={extra} mudar={setExtra} />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-linha pt-4">
+          <p aria-live="polite" className="min-w-52 flex-1">
+            {!dezenas.length ? `Marque ${l.min === l.max ? l.min : `de ${l.min} a ${l.max}`} números.` : !jogo ? falta
+              : <><strong>{acertosDe(l, jogo, r)}.</strong> {premio === null ? 'Compare com a tabela de premiação deste concurso.' : premio ? <>Pela tabela da Caixa, este jogo paga <strong>{reais(premio)}</strong>.</> : 'Este jogo não foi premiado.'}</>}
+          </p>
+          {dezenas.length > 0 && <button type="button" className="botao" onClick={() => { setMarcados([]); setExtra(''); }}>Limpar</button>}
+        </div>
+        <p className="text-[0.9375rem] text-lapis">Confira sempre o bilhete na lotérica ou no site da Caixa.</p>
+      </div>
+    </Dialogo>
+  );
+}
+
 function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
   const ir = useNavigate();
+  const [conferindo, setConferindo] = useState(false);
   const base = `/resultados/${l.id}`;
   const { dados: r, erro, recarregar } = useDados<ResultadoCaixa>(`/api/loterias/${l.id}/resultado${concurso ? `/${concurso}` : ''}`);
   const buscar = (e: FormEvent<HTMLFormElement>) => {
@@ -99,7 +140,8 @@ function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
             <button className="botao">Buscar</button>
           </form>
           {r && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="botao" onClick={() => setConferindo(true)}><ListChecks size={18} aria-hidden /> Conferir um jogo</button>
               {r.concurso > 1 && <Link className="botao" to={`${base}/${r.concurso - 1}`}><ChevronLeft size={18} aria-hidden /> Anterior</Link>}
               {concurso && temProximo && <Link className="botao" to={`${base}/${r.concurso + 1}`}>Seguinte <ChevronRight size={18} aria-hidden /></Link>}
             </div>
@@ -108,14 +150,14 @@ function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
         {!r ? <Carregando erro={erro} tentar={recarregar} /> : (
           <Papel>
             <h2 className="mb-3 text-xl">Premiação</h2>
-            <table className="w-full text-left">
-              <thead className="text-[0.9375rem] text-lapis"><tr><th className="py-2 font-medium">Faixa</th><th className="py-2 text-right font-medium">Ganhadores</th><th className="py-2 text-right font-medium">Prêmio de cada um</th></tr></thead>
+            <table className="w-full text-left max-[359px]:text-sm">
+              <thead className="text-[0.9375rem] text-lapis max-[359px]:text-[0.8125rem]"><tr><th className="py-2 font-medium">Faixa</th><th className="py-2 text-right font-medium">Ganhadores</th><th className="py-2 text-right font-medium">Prêmio de cada um</th></tr></thead>
               <tbody className="divide-y divide-linha border-t border-linha">
                 {r.faixas.map((f, i) => (
                   <tr key={i}>
                     <td className="py-3 pr-3 font-semibold">{f.nome}{r.dezenas2 && <span className="block text-[0.9375rem] font-normal text-lapis">{f.sorteio === 1 ? 'Primeiro sorteio' : 'Segundo sorteio'}</span>}</td>
                     <td className="py-3 text-right">{f.ganhadores.toLocaleString('pt-BR')}</td>
-                    <td className="py-3 pl-3 text-right whitespace-nowrap">{f.ganhadores ? reais(f.valor) : 'Sem ganhador'}</td>
+                    <td className={`py-3 pl-3 text-right max-[359px]:pl-2 ${f.ganhadores ? 'whitespace-nowrap' : ''}`}>{f.ganhadores ? reais(f.valor) : 'Sem ganhador'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -125,6 +167,7 @@ function Concurso({ l, concurso }: { l: Loteria; concurso?: string }) {
           </Papel>
         )}
       </main>
+      {conferindo && r && <ConferirJogo l={l} r={r} aoFechar={() => setConferindo(false)} />}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Modulo } from '../shared/modulos.ts';
 import { acessar, exigirAdmin, type Modo } from './acesso.ts';
-import { abrirSessao, exigirLogin, gerarHash, novoToken, resumo, verConta } from './auth.ts';
+import { abrirSessao, confere, exigirLogin, gerarHash, novoToken, resumo, verConta } from './auth.ts';
 import { nomePublico } from './boloes.ts';
 import type { Banco, Consulta } from './db.ts';
 import { Aviso } from './erros.ts';
@@ -20,6 +20,10 @@ async function ler(q: Consulta, token: string, travar = '') {
   return c;
 }
 
+/** Liga a conta a um cadastro que já existe na turma, com o histórico dele. */
+export const ligarConta = (q: Consulta, pessoaId: string, u: { id: string; email: string }) =>
+  q("UPDATE pessoas SET usuario_id = $2, ativo = true, pelo_link = false, pediu_id = NULL, email = CASE email WHEN '' THEN $3 ELSE email END WHERE id = $1 AND usuario_id IS NULL RETURNING id", [pessoaId, u.id, u.email]);
+
 /** Põe a conta na turma do convite. */
 export async function entrarNaTurma(q: Consulta, modo: Modo, token: string, u: { id: string; nome: string; email: string }) {
   const c = await ler(q, token, 'FOR UPDATE OF c');
@@ -27,11 +31,17 @@ export async function entrarNaTurma(q: Consulta, modo: Modo, token: string, u: {
   await q('SELECT 1 FROM turmas WHERE id = $1 FOR UPDATE', [c.turma_id]);
   if ((await q('SELECT 1 FROM pessoas WHERE turma_id = $1 AND usuario_id = $2', [c.turma_id, u.id])).length) return { turmaId: c.turma_id };
   if (c.pessoa_id) {
-    const [p] = await q("UPDATE pessoas SET usuario_id = $2, ativo = true, email = CASE email WHEN '' THEN $3 ELSE email END WHERE id = $1 AND usuario_id IS NULL RETURNING id", [c.pessoa_id, u.id, u.email]);
+    const [p] = await ligarConta(q, c.pessoa_id, u);
     if (!p) throw new Aviso('Este convite já foi usado. Peça outro a quem convidou você.', 409);
     await q('DELETE FROM convites WHERE pessoa_id = $1', [c.pessoa_id]);
   } else {
     await exigirVaga(q, modo, c.turma_id, 1);
+    // Quem já tinha pedido para entrar continua com o cadastro que fez pelo link de um evento.
+    const [pediu] = await q('SELECT id FROM pessoas WHERE turma_id = $1 AND pediu_id = $2', [c.turma_id, u.id]);
+    if (pediu) {
+      await ligarConta(q, pediu.id, u);
+      return { turmaId: c.turma_id };
+    }
     // Um contato com o mesmo e-mail não é ligado sozinho: só o administrador sabe se é a mesma pessoa.
     await q('INSERT INTO pessoas (turma_id, nome, email, usuario_id) VALUES ($1, $2, $3, $4)', [c.turma_id, u.nome, u.email, u.id]);
   }
@@ -88,9 +98,14 @@ export async function rotasConvites(app: FastifyInstance, { db, modo, modulos, s
     await ler(db.q, req.params.token);
     const email = req.body.email.trim().toLowerCase();
     const senha = await gerarHash(req.body.senha);
+    const [pedido] = await db.q('SELECT senha_hash FROM usuarios WHERE email = $1 AND NOT aprovado', [email]);
+    if (pedido && !pedido.senha_hash) throw new Aviso('Já existe um pedido de conta com este e-mail, feito pelo Google. Entre com o Google para aceitar o convite.', 409);
+    const provada: string | null = pedido && await confere(req.body.senha, pedido.senha_hash) ? pedido.senha_hash : null;
     const { u, turmaId } = await db.tx(async (q) => {
-      // Um pedido de conta sem resposta dá lugar à conta criada com o convite.
-      const [novo] = await q('INSERT INTO usuarios (nome, email, senha_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET nome = excluded.nome, senha_hash = excluded.senha_hash, google_sub = NULL, aprovado = true WHERE NOT usuarios.aprovado RETURNING *', [nomeLimpo(req.body.nome), email, senha]);
+      // Um pedido de conta sem resposta dá lugar à conta criada com o convite. Ninguém confirmou aquele e-mail:
+      // sem a mesma senha, pode ser de outra pessoa, e a entrada que ela pediu em outra turma não passa para esta conta.
+      await q('DELETE FROM usuarios WHERE email = $1 AND NOT aprovado AND senha_hash IS DISTINCT FROM $2', [email, provada]);
+      const [novo] = await q('INSERT INTO usuarios (nome, email, senha_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET nome = excluded.nome, senha_hash = excluded.senha_hash, aprovado = true WHERE NOT usuarios.aprovado AND usuarios.google_sub IS NULL RETURNING *', [nomeLimpo(req.body.nome), email, senha]);
       if (!novo) throw new Aviso('Já existe uma conta com este e-mail. Entre com ela para aceitar o convite.', 409);
       return { u: novo, ...(await entrarNaTurma(q, modo, req.params.token, novo as any)) };
     });

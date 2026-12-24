@@ -17,7 +17,7 @@ services:
       retries: 12
 
   app:
-    image: ${BORA_IMAGE:-bora:0.2.0}
+    image: ${BORA_IMAGE:-bora:0.5.0}
     build: .
     restart: unless-stopped
     init: true
@@ -48,7 +48,7 @@ services:
       PROXIES: ${PROXIES:-1}
     networks:
       interna:
-      # Saída para a internet (consulta à Caixa) e entrada pelo proxy.
+      # Saída para a internet (consulta à Caixa e avisos na tela) e entrada pelo proxy.
       proxy:
         aliases: ["${APELIDO:-bora}"]
     healthcheck:

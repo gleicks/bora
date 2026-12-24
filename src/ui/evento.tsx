@@ -1,15 +1,17 @@
-import { Basketball, Cake, CalendarPlus, Check, Club, Dices, Flame, Gamepad2, Gift, Goal, HelpCircle, Joystick, MapPin, Minus, PiggyBank, Puzzle, Ticket, Trophy, UtensilsCrossed, Volleyball, X, type LucideIcon } from 'lucide-react';
+import { Basketball, Cake, CalendarPlus, CalendarSearch, Camera, Check, Clock, Club, Dices, Flame, Gamepad2, Gift, Goal, HelpCircle, Joystick, MapPin, Minus, PiggyBank, Puzzle, Ticket, Trash2, Trophy, UtensilsCrossed, Volleyball, X, type LucideIcon } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { CorpoPresenca } from '../../server/presenca.ts';
 import type { EventoGeral, EventoGestao, Resposta, ResumoEvento } from '../../server/eventos.ts';
-import { arquivoAgenda, linkGoogleAgenda, type Compromisso } from '../../shared/agenda.ts';
+import { arquivoAgenda, linkAgendaDoCelular, linkGoogleAgenda, type Compromisso } from '../../shared/agenda.ts';
 import { FONTE_CHURRASCO } from '../../shared/churrasco.ts';
 import { JOGOS, maiuscula, mestreJoga, termos, type Jogo } from '../../shared/jogos.ts';
-import { EVENTOS, type Modulo, type TipoEvento } from '../../shared/modulos.ts';
+import { CONTEM, EVENTOS, type Contem, type Modulo, type TipoEvento } from '../../shared/modulos.ts';
+import { pontosDe, type Campanha } from '../../shared/times.ts';
 import { api } from '../api.ts';
-import { arquivo } from '../links.ts';
-import { diaHora, diaLongo, falta, hora, plural, reais } from '../formato.ts';
+import { arquivo, baixar, NO_APP } from '../links.ts';
+import { diaHora, diaLongo, emLista, falta, hora, plural, reais } from '../formato.ts';
 import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, type DadosPix } from './base.tsx';
+import { BotaoEnviar } from './enviar.tsx';
 
 export const ICONES: Record<TipoEvento, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, festa: Cake, vaquinha: PiggyBank, jogo: Gamepad2 };
 export const ICONES_MODULOS: Record<Modulo, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, aniversario: Cake, boloes: Ticket, games: Gamepad2 };
@@ -18,21 +20,24 @@ export const ICONES_JOGOS: Record<Jogo, LucideIcon> = { rpg: Dices, tabuleiro: P
 export const papelNoJogo = (j: Jogo, p: { mestre: boolean; personagem: string }) => [p.mestre && maiuscula(termos(j).mestre), p.personagem].filter(Boolean).join('. ');
 export const rotaModulo = (m: Modulo) => (m === 'boloes' ? '/boloes' : `/modulos/${m}`);
 export const COM_ITENS: TipoEvento[] = ['churrasco', 'almoco', 'festa'];
+/** Onde os gastos são divididos. */
+export const COM_CONTAS: TipoEvento[] = [...COM_ITENS, 'jogo'];
 const NOME_SITUACAO = { encerrado: 'Encerrado', cancelado: 'Cancelado' } as const;
 
 // Faixa
 
-export function Faixa({ tipo, jogo, chapeu, titulo, children, topo, acoes }: { tipo: TipoEvento; jogo?: Jogo | undefined; chapeu: string; titulo: string; children: ReactNode; topo: ReactNode; acoes?: ReactNode }) {
-  const Icone = jogo ? ICONES_JOGOS[jogo] : ICONES[tipo];
+/** Sem `tipo`, a faixa fica com a cor do BORA: é a da enquete, que ainda não virou evento. */
+export function Faixa({ tipo, jogo, chapeu, titulo, children, topo, acoes }: { tipo: TipoEvento | null; jogo?: Jogo | undefined; chapeu: string; titulo: string; children: ReactNode; topo: ReactNode; acoes?: ReactNode }) {
+  const Icone = jogo ? ICONES_JOGOS[jogo] : tipo ? ICONES[tipo] : CalendarSearch;
   return (
-    <header className="relative overflow-hidden text-white" style={{ background: EVENTOS[tipo].cor }}>
+    <header className="relative overflow-hidden text-white" style={{ background: tipo ? EVENTOS[tipo].cor : 'var(--color-caneta)' }}>
       <Icone size={380} strokeWidth={1.25} aria-hidden className="pointer-events-none absolute -top-10 -right-16 opacity-10 max-sm:hidden" />
-      <div className="relative mx-auto max-w-6xl px-4 pt-3 pb-8">
-        <div className="mb-5 flex min-h-11 items-center justify-between gap-3">{topo}</div>
+      <div className="relative mx-auto max-w-6xl px-4 pt-2 pb-6 sm:pt-3 sm:pb-8">
+        <div className="mb-3 flex sm:mb-5 min-h-11 items-center justify-between gap-3">{topo}</div>
         <p className="flex items-center gap-2.5 text-lg font-semibold"><Icone size={26} aria-hidden />{chapeu}</p>
         <h1 className="mt-2 max-w-3xl text-3xl [overflow-wrap:anywhere] sm:text-[2.5rem]">{titulo}</h1>
         {children}
-        {acoes && <div className="mt-6 flex flex-wrap gap-2">{acoes}</div>}
+        {acoes && <div className="mt-5 flex sm:mt-6 flex-wrap gap-2">{acoes}</div>}
       </div>
     </header>
   );
@@ -56,21 +61,19 @@ export function FaixaEvento({ e, topo, acoes }: { e: Qualquer; topo: ReactNode; 
     <Faixa tipo={e.modulo} jogo={e.campanha?.jogo} chapeu={chapeu} titulo={e.titulo} topo={topo} acoes={acoes}>
       <p className="mt-3 text-lg"><span className="inline-block first-letter:uppercase">{diaLongo(e.em)}, às {hora(e.em)}</span><br /><strong className="font-semibold">{e.status === 'marcado' ? falta(e.em).replace(/^./, (l) => l.toUpperCase()) : NOME_SITUACAO[e.status]}</strong></p>
       {(e.local || e.mapa) && <p className="mt-2 text-lg"><Local local={e.local} mapa={e.mapa} /></p>}
+      {e.anfitriao && <p className="mt-2 text-lg">Quem recebe em casa: <strong className="font-semibold">{e.anfitriao}</strong></p>}
     </Faixa>
   );
 }
 
 /** Guarda a data no calendário de quem abre a página. */
 export function PorNaAgenda({ classe, ...c }: Compromisso & { classe: string }) {
-  function baixar() {
-    const url = URL.createObjectURL(new Blob([arquivoAgenda(c)], { type: 'text/calendar;charset=utf-8' }));
-    Object.assign(document.createElement('a'), { href: url, download: 'evento.ics' }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
   return (
     <>
       <a className={classe} href={linkGoogleAgenda(c)} target="_blank" rel="noreferrer"><CalendarPlus size={18} aria-hidden /> Google Agenda</a>
-      <button type="button" className={classe} onClick={baixar}><CalendarPlus size={18} aria-hidden /> Outro calendário</button>
+      {NO_APP
+        ? <a className={classe} href={linkAgendaDoCelular(c)}><CalendarPlus size={18} aria-hidden /> Agenda do celular</a>
+        : <button type="button" className={classe} onClick={() => baixar(arquivoAgenda(c), 'evento.ics', 'text/calendar')}><CalendarPlus size={18} aria-hidden /> Outro calendário</button>}
     </>
   );
 }
@@ -81,8 +84,8 @@ const RESPOSTAS = {
   vou: ['Vai', 'bg-pago-claro text-pago', Check], talvez: ['Talvez', 'bg-analise-claro text-analise', HelpCircle],
   nao: ['Não vai', 'bg-falta-claro text-falta', X], sem: ['Sem resposta', 'bg-balcao text-lapis', Minus],
 } as const;
-export function Presenca({ resposta }: { resposta: Resposta | null }) {
-  const [nome, cor, Icone] = RESPOSTAS[resposta ?? 'sem'];
+export function Presenca({ resposta, espera }: { resposta: Resposta | null; espera?: number | null }) {
+  const [nome, cor, Icone] = espera ? [`${espera}º na fila`, 'bg-analise-claro text-analise', Clock] as const : RESPOSTAS[resposta ?? 'sem'];
   return <span className={`inline-flex items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-[0.9375rem] font-semibold whitespace-nowrap ${cor}`}><Icone size={16} strokeWidth={2.75} aria-hidden />{nome}</span>;
 }
 /** "e mais 1 adulto e 2 crianças" */
@@ -92,7 +95,7 @@ export const acompanhantes = (c: { adultos: number; criancas: number }) =>
 export function Opcoes<T extends string>({ rotulo, opcoes, valor, trocar, disabled }: { rotulo: string; opcoes: { id: T; nome: string }[]; valor: T | null; trocar: (v: T) => void; disabled?: boolean }) {
   return (
     <div role="group" aria-label={rotulo} className="grid grid-cols-3 gap-2">
-      {opcoes.map((o) => <button key={o.id} type="button" aria-pressed={valor === o.id} disabled={disabled} onClick={() => trocar(o.id)} className={`botao ${valor === o.id ? 'botao-principal' : ''}`}>{o.nome}</button>)}
+      {opcoes.map((o) => <button key={o.id} type="button" aria-pressed={valor === o.id} disabled={disabled} onClick={() => trocar(o.id)} className={`botao max-sm:px-2 ${valor === o.id ? 'botao-principal' : ''}`}>{o.nome}</button>)}
     </div>
   );
 }
@@ -139,13 +142,15 @@ const linha = (nome: ReactNode, valor: string, forte?: boolean) => (
 export function QuemVai({ e }: { e: Qualquer }) {
   const n = (r: Resposta | null) => e.convidados.filter((c) => c.resposta === r).length;
   const { adultos, criancas } = e.publico;
-  const jogadores = e.convidados.filter((c) => c.resposta === 'vou' && !(c.mestre && e.campanha && !mestreJoga(e.campanha.jogo))).length;
+  const fila = e.convidados.filter((c) => c.espera).length;
+  const jogadores = e.convidados.filter((c) => c.resposta === 'vou' && !(c.mestre && e.campanha && !mestreJoga(e.campanha.jogo))).length - fila;
   return (
     <Papel>
       <h2 className="text-xl">{e.campanha ? plural(jogadores, 'jogador confirmado', 'jogadores confirmados') : plural(adultos + criancas, 'pessoa confirmada', 'pessoas confirmadas')}</h2>
       {criancas > 0 && <p className="text-lapis">{plural(adultos, 'adulto', 'adultos')} e {plural(criancas, 'criança', 'crianças')}</p>}
       {e.campanha && e.campanha.minimo > 0 && <p className="text-lapis">{jogadores >= e.campanha.minimo ? `O mínimo para a ${termos(e.campanha.jogo).encontro} acontecer foi atingido.` : `São necessários pelo menos ${e.campanha.minimo}.`}</p>}
-      <dl className="mt-2">{linha('Talvez', String(n('talvez')))}{linha('Não vão', String(n('nao')))}{linha('Sem resposta', String(n(null)))}</dl>
+      {e.campanha && e.campanha.maximo > 0 && <p className="text-lapis">{jogadores < e.campanha.maximo ? `Ainda ${e.campanha.maximo - jogadores === 1 ? 'há 1 vaga' : `há ${e.campanha.maximo - jogadores} vagas`}, de ${e.campanha.maximo}.` : `As ${e.campanha.maximo} vagas estão preenchidas.`}</p>}
+      <dl className="mt-2">{fila > 0 && linha('Na fila de espera', String(fila))}{linha('Talvez', String(n('talvez')))}{linha('Não vão', String(n('nao')))}{linha('Sem resposta', String(n(null)))}</dl>
       {e.responderAte && e.status === 'marcado' && <p className="mt-2 text-lapis">Respostas até {diaHora(e.responderAte)}.</p>}
     </Papel>
   );
@@ -156,7 +161,9 @@ export function ListaCompras({ e }: { e: Qualquer }) {
   return (
     <Papel>
       <h2 className="text-xl">Quanto comprar</h2>
-      {e.compras.length ? <dl className="mt-1">{e.compras.map((c) => <div key={c.nome}>{linha(c.nome, c.quantidade)}</div>)}</dl> : <p className="mt-1 text-lapis">A lista aparece quando alguém confirmar presença.</p>}
+      {e.compras.length ? <dl className="mt-1 divide-y divide-linha">{e.compras.map((c) => <div key={c.id}>{linha(<>{c.nome}{c.valor !== null && <span className="block text-[0.9375rem] text-lapis">{reais(c.valor)}</span>}</>, c.quantidade)}</div>)}</dl> : <p className="mt-1 text-lapis">A lista aparece quando alguém confirmar presença.</p>}
+      {e.custo && <p className="mt-2 border-t border-tinta pt-2">Deve custar perto de <strong>{reais(e.custo.total)}</strong>, ou <strong>{reais(e.custo.porAdulto)}</strong> por adulto.{e.custo.faltam > 0 && ` Fora ${plural(e.custo.faltam, 'item', 'itens')} sem preço.`}</p>}
+      {!e.custo && 'organiza' in e && e.compras.length > 0 && e.status === 'marcado' && <p className="mt-2">Quer saber quanto sai por pessoa? Informe os preços em <strong>Editar</strong>.</p>}
       <p className="mt-3 text-[0.9375rem] text-lapis">Estimativa para quem confirmou. Base: <a className="link" href={FONTE_CHURRASCO.url} target="_blank" rel="noreferrer">{FONTE_CHURRASCO.nome}</a>, com ajustes para crianças e para quem não come carne.</p>
     </Papel>
   );
@@ -164,13 +171,13 @@ export function ListaCompras({ e }: { e: Qualquer }) {
 
 const REGRAS = { inteira: 'Criança paga como adulto.', meia: 'Criança paga metade.', nada: 'Criança não paga.' };
 export function ResumoContas({ e }: { e: Qualquer }) {
-  if (!COM_ITENS.includes(e.modulo) || !e.despesas.length) return null;
+  if (!COM_CONTAS.includes(e.modulo) || !e.despesas.length) return null;
   const { total, porAdulto, sobra, fechadasEm } = e.contas;
   return (
     <Papel>
       <h2 className="mb-1 text-xl">Divisão dos gastos</h2>
-      <dl>{linha('Total', reais(total))}{linha('Por adulto', reais(porAdulto), true)}</dl>
-      <p className="mt-2 text-lapis">{REGRAS[e.dados.regraCrianca ?? 'meia']}{sobra > 0 && ` Sobra de ${reais(sobra)} do arredondamento, a favor de quem pagou.`}</p>
+      <dl>{linha('Total', reais(total))}{linha(e.campanha ? 'Por pessoa' : 'Por adulto', reais(porAdulto), true)}</dl>
+      <p className="mt-2 text-lapis">{!e.campanha && REGRAS[e.dados.regraCrianca ?? 'meia']}{sobra > 0 && ` Sobra de ${reais(sobra)} do arredondamento, a favor de quem pagou.`}</p>
       <p className="mt-1 text-lapis">{fechadasEm ? `Contas fechadas em ${diaHora(fechadasEm)}.` : 'Valor provisório até o organizador fechar as contas.'}</p>
     </Papel>
   );
@@ -183,6 +190,7 @@ export function Meta({ e }: { e: Qualquer }) {
       <h2 className="text-xl">{reais(e.arrecadado)} arrecadados</h2>
       {meta > 0 && <><p className="text-lapis">Meta de {reais(meta)}</p><div aria-hidden className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#e3e9f1]"><div className="h-full rounded-full bg-pago" style={{ width: `${Math.min(100, (100 * e.arrecadado) / meta)}%` }} /></div></>}
       {sugerido > 0 && <p className="mt-2">Contribuição sugerida: <strong>{reais(sugerido)}</strong></p>}
+      {e.gasto > 0 && <dl className="mt-2">{linha('Já gasto', reais(e.gasto))}{linha(e.gasto > e.arrecadado ? 'Falta' : 'Sobra', reais(Math.abs(e.arrecadado - e.gasto)), true)}</dl>}
       <p className="mt-2 text-[0.9375rem] text-lapis">Conta só o que já foi confirmado por quem recebe.</p>
     </Papel>
   );
@@ -207,8 +215,8 @@ export function Pagamentos({ lista, url, anexo, setDados, travado }: { lista: Pa
             {!travado && (
               <div className="ml-auto flex flex-wrap gap-2">
                 {p.situacao === 'em_analise' && <button type="button" className="botao botao-pequeno" onClick={() => setRecusando(p)}>Pedir outro</button>}
-                {p.situacao === 'pago' ? <button type="button" className="botao botao-pequeno botao-perigo" disabled={ocupado} aria-label={`Desfazer pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'desfazer' }, 'Confirmação desfeita.')}>Desfazer</button>
-                  : <button type="button" className={`botao botao-pequeno ${p.situacao === 'em_analise' ? 'botao-principal' : ''}`} disabled={ocupado} aria-label={`Confirmar pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'confirmar' }, 'Pagamento confirmado.')}>Confirmar</button>}
+                {p.situacao === 'pago' ? <button type="button" className="botao botao-pequeno botao-perigo" disabled={ocupado} aria-label={`Desfazer pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'desfazer' }, 'Aprovação desfeita.')}>Desfazer</button>
+                  : <button type="button" className={`botao botao-pequeno ${p.situacao === 'em_analise' ? 'botao-principal' : ''}`} disabled={ocupado} aria-label={`Aprovar pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'confirmar' }, `Pagamento de ${p.de} aprovado.`)}><Check size={18} aria-hidden /> Aprovar</button>}
               </div>
             )}
           </li>
@@ -223,6 +231,103 @@ export function Pagamentos({ lista, url, anexo, setDados, travado }: { lista: Pa
         </Dialogo>
       )}
     </>
+  );
+}
+
+export interface GastoNaLista { id: string; descricao: string; valor: number; /** Vazio em uma compra da vaquinha. */ quem: string; notas: { id: string; em: string }[]; temNota?: boolean; /** Quem registrou e quem organiza podem mudar. */ muda: boolean }
+const MAX_NOTAS = 3;
+/** Gastos, com a foto da nota de cada um. `raiz` é o começo dos endereços: os de quem organiza ou os do link pessoal. */
+export function Despesas({ lista, raiz, aberto, setDados }: { lista: GastoNaLista[]; raiz: string; aberto: boolean; setDados: (e: any) => void }) {
+  const { ocupado, executar } = useAcao();
+  const [vendo, setVendo] = useState<string | null>(null);
+  const gasto = lista.find((d) => d.id === vendo);
+  const apagar = (caminho: string, sucesso: string) => void executar(async () => setDados(await api('DELETE', `${raiz}/${caminho}`)), sucesso);
+  return (
+    <>
+      <ul className="divide-y divide-linha">
+        {lista.map((d) => (
+          <li key={d.id} className="flex items-center gap-x-2 py-2.5">
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-semibold">{d.descricao}</span>
+              <span className="block text-lapis empty:hidden">{d.quem && `${d.quem} pagou`}{d.notas.map((n, i) => <span key={n.id}>{(d.quem || i > 0) && ', '}<a className="link" href={arquivo(`${raiz}/anexos/${n.id}`)} target="_blank" rel="noreferrer">ver nota{d.notas.length > 1 && ` ${i + 1}`}</a></span>)}{!d.notas.length && d.temNota && ', com a foto da nota'}</span></p>
+            <strong className="whitespace-nowrap">{reais(d.valor)}</strong>
+            {d.muda && <button type="button" className="botao-icone" aria-label={`Foto da nota de ${d.descricao}`} title="Foto da nota" onClick={() => setVendo(d.id)}><Camera size={18} /></button>}
+            {d.muda && aberto && <button type="button" className="botao-icone hover:text-falta!" aria-label={`Remover ${d.descricao}`} disabled={ocupado} onClick={() => apagar(`despesas/${d.id}`, 'Gasto removido.')}><Trash2 size={18} /></button>}
+          </li>
+        ))}
+      </ul>
+      {gasto && (
+        <Dialogo titulo={`Nota de ${gasto.descricao}`} aoFechar={() => setVendo(null)}>
+          <p className="mb-3">A foto mostra a todos quanto custou. Quem tem link pessoal consegue abrir, então cubra CPF e número de cartão.</p>
+          <ul className="mb-3 divide-y divide-linha">
+            {gasto.notas.map((n, i) => (
+              <li key={n.id} className="flex items-center justify-between gap-3 py-1.5">
+                <span><a className="link" href={arquivo(`${raiz}/anexos/${n.id}`)} target="_blank" rel="noreferrer">Foto {i + 1}</a><span className="text-lapis">, de {diaHora(n.em)}</span></span>
+                <button type="button" className="botao-icone hover:text-falta!" aria-label={`Apagar a foto ${i + 1}`} disabled={ocupado} onClick={() => apagar(`anexos/${n.id}`, 'Foto apagada.')}><Trash2 size={18} /></button>
+              </li>
+            ))}
+          </ul>
+          {gasto.notas.length < MAX_NOTAS ? <BotaoEnviar url={`${raiz}/despesas/${gasto.id}/nota`} pronto={setDados} sucesso="Foto guardada." principal>Enviar foto da nota</BotaoEnviar> : <p className="text-lapis">Cada gasto guarda até {MAX_NOTAS} fotos.</p>}
+        </Dialogo>
+      )}
+    </>
+  );
+}
+
+// Almoço: o que cada prato contém
+
+/** "Contém glúten e leite." Vazio enquanto ninguém informou. */
+export const textoContem = (contem: Contem[] | null) => (!contem ? '' : contem.length ? `Contém ${emLista(contem.map((c) => CONTEM[c].toLowerCase()))}.` : 'Marcado como sem nada da lista de alergias.');
+export function DialogoContem({ item, salvar, aoFechar }: { item: { nome: string; contem: Contem[] | null }; salvar: (contem: Contem[]) => Promise<unknown>; aoFechar: () => void }) {
+  const { ocupado, executar } = useAcao();
+  return (
+    <Dialogo titulo={`O que contém: ${item.nome}`} aoFechar={aoFechar}>
+      <form className="space-y-4" onSubmit={async (ev) => { ev.preventDefault(); const contem = new FormData(ev.currentTarget).getAll('contem') as Contem[]; if (await executar(() => salvar(contem), 'Salvo. Aparece no cardápio.')) aoFechar(); }}>
+        <p>Ajuda quem tem alergia a escolher o que comer. Na dúvida, marque.</p>
+        <div className="grid grid-cols-2 gap-x-3">
+          {(Object.keys(CONTEM) as Contem[]).map((c) => <label key={c} className="flex min-h-11 items-center gap-3"><input type="checkbox" name="contem" value={c} className="size-5 shrink-0 accent-caneta" defaultChecked={item.contem?.includes(c)} /> {CONTEM[c]}</label>)}
+        </div>
+        <button className="botao botao-principal w-full" disabled={ocupado}>Salvar</button>
+      </form>
+    </Dialogo>
+  );
+}
+
+// Games: times e placar
+
+/** Os times de uma data, com o placar quando houver. */
+export function Times({ times, semTime = [] }: { times: { pontos: number | null; nomes: string[] }[]; semTime?: string[] }) {
+  const maior = Math.max(...times.map((t) => t.pontos ?? -1));
+  const empate = times.filter((t) => t.pontos === maior).length > 1;
+  return (
+    <>
+      <ol className="grid gap-3 sm:grid-cols-2">
+        {times.map((t, i) => (
+          <li key={i} className="rounded-xl border border-linha px-4 py-3">
+            <p className="flex items-baseline justify-between gap-3 text-lg font-semibold"><span>Time {i + 1}</span>{t.pontos !== null && <span className={t.pontos === maior && !empate ? 'text-pago' : ''}>{t.pontos}{t.pontos === maior && !empate && <span className="sr-only">, venceu</span>}</span>}</p>
+            <p className="text-lapis [overflow-wrap:anywhere]">{t.nomes.length ? emLista(t.nomes) : 'Ninguém'}</p>
+          </li>
+        ))}
+      </ol>
+      {semTime.length > 0 && <p className="nota nota-alerta mt-3">Sem time, porque confirmou depois do sorteio: {emLista(semTime)}.</p>}
+    </>
+  );
+}
+
+/** Soma das partidas com placar. */
+export function Classificacao({ ranking }: { ranking: (Campanha & { nome: string })[] }) {
+  if (!ranking.length) return null;
+  return (
+    <Papel>
+      <h2 className="mb-1 text-xl">Classificação</h2>
+      <ol className="divide-y divide-linha">
+        {ranking.map((r, i) => (
+          <li key={i} className="flex items-center justify-between gap-3 py-2">
+            <span className="min-w-0"><span className="font-semibold">{i + 1}. {r.nome}</span><span className="block text-[0.9375rem] text-lapis">{[r.vitorias && plural(r.vitorias, 'vitória', 'vitórias'), r.empates && plural(r.empates, 'empate', 'empates'), r.derrotas && plural(r.derrotas, 'derrota', 'derrotas')].filter(Boolean).join(', ')}</span></span>
+            <strong className="whitespace-nowrap">{plural(pontosDe(r), 'ponto', 'pontos')}</strong>
+          </li>
+        ))}
+      </ol>
+    </Papel>
   );
 }
 
@@ -254,12 +359,14 @@ export function passoEvento(e: ResumoEvento): { texto: string; urgente: boolean;
   if (e.meuToken && !e.minhaResposta && aberto) return { texto: 'Responda se você vai', urgente: true, pessoal: true };
   if (e.gere) {
     if (passou) return { texto: COM_ITENS.includes(e.modulo) && !e.contasFechadas ? 'Feche as contas ou encerre' : 'Encerre o evento', urgente: false };
-    if (!e.convidados) return { texto: 'Inclua os convidados', urgente: true };
-    if (e.modulo === 'jogo' && e.minimo) return { texto: `${e.jogadores} de ${e.minimo} jogadores necessários`, urgente: false };
+    if (!e.convidados) return { texto: 'Compartilhe para começar', urgente: true };
+    if (e.modulo === 'jogo' && e.minimo && (e.jogadores < e.minimo || !e.maximo)) return { texto: `${e.jogadores} de ${e.minimo} jogadores necessários`, urgente: false };
+    if (e.modulo === 'jogo' && e.maximo) return { texto: `${Math.min(e.jogadores, e.maximo)} de ${plural(e.maximo, 'vaga', 'vagas')}${e.jogadores > e.maximo ? `, ${e.jogadores - e.maximo} na fila` : ''}`, urgente: false };
     if (e.semResposta) return { texto: `Falta resposta de ${plural(e.semResposta, 'pessoa', 'pessoas')}`, urgente: false };
     if (e.modulo === 'amigo' && !e.sorteado) return { texto: 'Pronto para sortear', urgente: true };
   }
-  if (!e.minhaResposta) return { texto: e.meuToken ? 'Você não respondeu' : 'Você não está na lista', urgente: false };
+  if (!e.minhaResposta) return { texto: e.meuToken ? 'Você não respondeu' : !e.gere && (e.campanhaId || (aberto && !e.sorteado)) ? 'Toque para participar' : 'Você não está na lista', urgente: false };
+  if (e.espera) return { texto: `Você está na fila, em ${e.espera}º lugar`, urgente: false };
   return { texto: { vou: 'Você vai', talvez: 'Você respondeu talvez', nao: 'Você não vai' }[e.minhaResposta], urgente: false };
 }
 export const eventoEmAndamento = (e: ResumoEvento) => e.status === 'marcado' || (e.status === 'encerrado' && (e.devo > 0 || e.emAnalise > 0));

@@ -9,10 +9,13 @@ export interface Coluna<T> {
   classe?: string;
   /** Coluna de botões: sem rótulo no celular e com título só para leitor de tela. */
   acoes?: boolean;
+  /** No celular: `false` esconde, e um texto troca o rótulo por estas classes de posição. Sem isso, a coluna vira um par com rótulo. */
+  celular?: string | false;
 }
 
 /** Tabela no computador. No celular, cada linha vira um bloco: a primeira coluna em cima e as outras em pares. */
 export function Tabela<T>({ rotulo, colunas, itens, chave, apagado }: { rotulo: string; colunas: Coluna<T>[]; itens: T[]; chave: (i: T) => string; apagado?: (i: T) => boolean }) {
+  const compacta = colunas.some((c) => c.celular);
   // Mudar o display tira o papel de tabela para leitores de tela, então ele vai escrito.
   return (
     <div className="overflow-hidden rounded-2xl border border-linha bg-papel">
@@ -24,13 +27,13 @@ export function Tabela<T>({ rotulo, colunas, itens, chave, apagado }: { rotulo: 
         </thead>
         <tbody role="rowgroup" className="block divide-y divide-linha lg:table-row-group">
           {itens.map((i) => (
-            <tr key={chave(i)} role="row" className={`group relative grid grid-cols-2 gap-x-4 gap-y-3 p-4 transition-colors has-[a[data-linha]]:hover:bg-[#f7f9fc] lg:table-row ${apagado?.(i) ? 'text-lapis' : ''}`}>
+            <tr key={chave(i)} role="row" className={`group relative grid gap-x-4 p-4 ${compacta ? 'grid-cols-[minmax(0,1fr)_auto] gap-y-2' : 'grid-cols-2 gap-y-3'} transition-colors has-[a[data-linha]]:hover:bg-[#f7f9fc] lg:table-row ${apagado?.(i) ? 'text-lapis' : ''}`}>
               {colunas.map((c, n) => {
                 const conteudo = c.celula(i);
                 const vazio = conteudo === null || conteudo === undefined || conteudo === '' || conteudo === false;
                 return (
-                  <td key={c.titulo} role="cell" className={`min-w-0 align-middle [overflow-wrap:anywhere] lg:px-3 lg:py-3.5 lg:first:pl-5 lg:last:pr-5 ${n === 0 || c.acoes ? 'max-lg:col-span-2' : ''} ${vazio ? 'max-lg:hidden' : ''} ${c.classe ?? ''}`}>
-                    {n > 0 && !c.acoes && <span aria-hidden className="mb-0.5 block text-sm text-lapis lg:hidden">{c.titulo}</span>}
+                  <td key={c.titulo} role="cell" className={`min-w-0 align-middle [overflow-wrap:anywhere] lg:px-3 lg:py-3.5 lg:first:pl-5 lg:last:pr-5 ${c.celular || (n === 0 || c.acoes ? 'max-lg:col-span-2' : '')} ${vazio || c.celular === false ? 'max-lg:hidden' : ''} ${c.classe ?? ''}`}>
+                    {n > 0 && !c.acoes && c.celular === undefined && <span aria-hidden className="mb-0.5 block text-sm text-lapis lg:hidden">{c.titulo}</span>}
                     {vazio ? <span className="text-lapis"><span aria-hidden>–</span><span className="sr-only">Não informado</span></span> : conteudo}
                   </td>
                 );
@@ -82,7 +85,7 @@ export function Quadro({ itens }: { itens: { nome: string; valor: ReactNode; det
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-linha bg-linha lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
       {itens.map((i) => (
-        <div key={i.nome} className="min-w-0 bg-papel px-4 py-3.5 max-lg:last:odd:col-span-2 sm:px-5">
+        <div key={i.nome} className="min-w-0 bg-papel px-4 py-2.5 sm:py-3.5 max-lg:last:odd:col-span-2 sm:px-5">
           <dt className="text-sm text-lapis">{i.nome}</dt>
           <dd className={`mt-0.5 text-lg leading-snug font-bold [overflow-wrap:anywhere] ${i.alerta ? 'text-analise' : ''}`}>{i.valor}{i.detalhe && <span className="block text-[0.9375rem] font-normal text-lapis">{i.detalhe}</span>}</dd>
         </div>

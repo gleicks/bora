@@ -15,7 +15,7 @@ Só a mais recente recebe correções. Veja o [histórico de versões](CHANGELOG
 ## O que mais interessa
 
 - Uma conta ver ou mudar dados de uma turma da qual não participa.
-- Alguém descobrir os pares do amigo secreto.
+- Alguém descobrir os pares do amigo secreto, ou quem escreveu um recado.
 - O aniversariante descobrir a vaquinha.
 - Entrar sem a senha ou sem o código das duas etapas.
 

@@ -10,6 +10,7 @@ import { Marca } from './ui/marca.tsx';
 
 /** Cada tela é baixada quando alguém a abre. Quem recebe um convite não baixa a área de quem organiza. */
 const tela = <M extends Record<N, ComponentType<any>>, N extends string>(baixar: () => Promise<M>, nome: N) => lazy(async () => ({ default: (await baixar())[nome] as M[N] }));
+const Avisos = tela(() => import('./paginas/Avisos.tsx'), 'Avisos');
 const Bolao = tela(() => import('./paginas/Bolao.tsx'), 'Bolao');
 const Boloes = tela(() => import('./paginas/Boloes.tsx'), 'Boloes');
 const Campanha = tela(() => import('./paginas/Campanha.tsx'), 'Campanha');
@@ -22,9 +23,12 @@ const FormBolao = tela(() => import('./paginas/FormBolao.tsx'), 'FormBolao');
 const FormEvento = tela(() => import('./paginas/FormEvento.tsx'), 'FormEvento');
 const PaginaModulo = tela(() => import('./paginas/Modulo.tsx'), 'PaginaModulo');
 const NovoEvento = tela(() => import('./paginas/NovoEvento.tsx'), 'NovoEvento');
+const PaginaCartao = tela(() => import('./paginas/Cartao.tsx'), 'PaginaCartao');
+const PaginaEnquete = tela(() => import('./paginas/Enquete.tsx'), 'PaginaEnquete');
 const PaginaEvento = tela(() => import('./paginas/PaginaEvento.tsx'), 'PaginaEvento');
 const PaginaJogador = tela(() => import('./paginas/PaginaJogador.tsx'), 'PaginaJogador');
 const PaginaPublica = tela(() => import('./paginas/Publica.tsx'), 'PaginaPublica');
+const Pagar = tela(() => import('./paginas/Pagar.tsx'), 'Pagar');
 const Resultado = tela(() => import('./paginas/Resultados.tsx'), 'Resultado');
 const Resultados = tela(() => import('./paginas/Resultados.tsx'), 'Resultados');
 const Turma = tela(() => import('./paginas/Turma.tsx'), 'Turma');
@@ -67,6 +71,8 @@ createRoot(document.getElementById('raiz')!).render(
             <Route path="/e/:token" element={<PaginaEvento />} />
             <Route path="/v/:token" element={<PaginaEvento pessoal />} />
             <Route path="/m/:token" element={<PaginaJogador />} />
+            <Route path="/q/:token" element={<PaginaEnquete />} />
+            <Route path="/c/:token" element={<PaginaCartao />} />
             <Route path="/convite/:token" element={<Convite />} />
             <Route path="/senha/:token" element={<NovaSenha />} />
             <Route element={<Area />}>
@@ -74,6 +80,8 @@ createRoot(document.getElementById('raiz')!).render(
               <Route path="/boloes" element={<Boloes />} />
               <Route path="/modulos/:modulo" element={<PaginaModulo />} />
               <Route path="/conta" element={<Conta />} />
+              <Route path="/avisos" element={<Avisos />} />
+              <Route path="/pagar" element={<Pagar />} />
               <Route path="/resultados" element={<Resultados />} />
               <Route path="/resultados/:loteria/:concurso?" element={<Resultado />} />
               <Route path="/turmas" element={<Turmas />} />

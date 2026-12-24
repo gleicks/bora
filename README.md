@@ -2,7 +2,7 @@
 
 [![Testes](https://github.com/gleicks/bora/actions/workflows/testes.yml/badge.svg)](https://github.com/gleicks/bora/actions/workflows/testes.yml)
 
-Sistema para amigos e famílias organizarem os eventos do ano. Quem é convidado responde, paga e envia o comprovante por um link, sem criar conta. Você instala no seu servidor, e só entra quem for convidado ou aprovado. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **Games** (RPG, tabuleiro, cartas, futebol, futsal, vôlei e outros). As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
+Sistema para amigos e famílias organizarem os eventos do ano. Quem é convidado responde, vota na data, paga e envia o comprovante por um link, sem criar conta. Você instala no seu servidor, e só entra quem for convidado ou aprovado. Tem seis módulos: **Bolões**, **Churrasco**, **Almoço**, **Amigo secreto**, **Aniversário** (festa e vaquinha surpresa) e **Games** (RPG, tabuleiro, cartas, futebol, futsal, vôlei e outros). As decisões estão no [projeto](docs/superpowers/specs/2026-12-23-bora-design.md).
 
 ![Página de uma turma, com os próximos eventos e o que falta resolver](docs/turma.webp)
 
@@ -14,10 +14,10 @@ Uma **turma** reúne pessoas e eventos. A mesma conta pode estar em várias.
 
 | Quem | O que pode |
 | --- | --- |
-| Dono do servidor | Aprovar contas novas, criar turmas e gerar link para quem esqueceu a senha |
+| Dono do servidor | Aprovar e bloquear contas, criar turmas e gerar link para quem esqueceu a senha |
 | Administrador da turma | Convidar, ver contatos, cadastrar o Pix e gerir todos os eventos |
-| Membro com conta | Ver a agenda, criar eventos e gerir os que criou |
-| Pessoa sem conta | Participar, pagar e enviar comprovante pelo link pessoal |
+| Membro com conta | Ver a agenda, receber avisos, criar eventos e enquetes e gerir os que criou |
+| Pessoa sem conta | Participar, pagar e enviar comprovante pelo link pessoal. Se entrou pelo link de um evento, só vê aquele evento |
 
 O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um contato vale uma vez e mantém o histórico da pessoa.
 
@@ -25,7 +25,9 @@ O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um conta
 
 **Criar conta.** Há dois caminhos. Pelo **convite**, a conta entra direto na turma. Pela **tela de entrada**, ela espera o dono do servidor aprovar em **Conta**, e depois ainda precisa de um convite para ver uma turma.
 
-**Entrar com o Google.** É opcional. Quem já tem conta com senha entra com ela e toca em **Ligar conta Google**, em **Conta**. Ter o mesmo e-mail não basta, para ninguém abrir a conta de outra pessoa.
+**Pedir para entrar na turma.** Quem se cadastrou pelo link de um evento encontra essa opção na própria página. Usa a conta que já tem ou cria uma, e quem administra a turma aprova na página dela. A aprovação libera também a conta nova e mantém o que a pessoa já fez.
+
+**Entrar com o Google.** É opcional. Quem já tem conta com senha entra com ela e, em **Conta**, repete a senha e toca em **Ligar conta Google**. Ter o mesmo e-mail não basta, para ninguém abrir a conta de outra pessoa.
 
 **Verificação em duas etapas.** É opcional e se liga em **Conta**, com um aplicativo autenticador. A entrada passa a pedir o código também de quem usa o Google. São 10 códigos de reserva, e cada um vale uma vez. Cinco códigos errados travam as tentativas por 15 minutos. Para quem perdeu tudo, o dono do servidor desliga em **Conta**. Se foi o próprio dono, só pelo terminal:
 
@@ -33,40 +35,89 @@ O convite vale 7 dias e pode ser cancelado. O convite feito a partir de um conta
 docker exec bora-app-1 node server/desligar-duas-etapas.ts email@exemplo.com
 ```
 
+**Senha errada.** Depois de dez erros, a conta recusa novas tentativas por 15 minutos. O navegador em que a pessoa já entrou tem contagem própria, então ninguém tranca outra pessoa errando a senha dela.
+
+**Bloquear uma conta.** Em **Conta**, o dono do servidor fecha a entrada de alguém sem apagar nada. A pessoa sai de todos os aparelhos, e os links pessoais dela continuam abrindo, como os de quem não tem conta. Desbloquear devolve o acesso.
+
+**Seus dados.** Em **Conta**, cada pessoa baixa um arquivo com o que é dela ou apaga a própria conta. O nome continua no histórico das turmas, mas telefone, e-mail, aniversário, restrição alimentar e lista de desejos somem. Quem administra uma turma sozinho precisa antes escolher outro administrador ou excluir a turma.
+
+## Entrar pelo link do evento
+
+Toque em **Compartilhar**, no bolão, no evento ou no jogo, e mande o link na conversa. O mesmo link serve para todos:
+
+- **Quem é da turma e tem conta** entra com um toque, também pela agenda.
+- **Quem é de fora** informa nome e WhatsApp, sem senha, e cai na página pessoal, com o Pix e o comprovante. Participa só daquele evento: não vê a agenda nem os contatos da turma, e não é incluído nos próximos.
+- **Quem só quer acompanhar** não precisa preencher nada.
+
+A entrada de quem é de fora é direta, sem aprovação, e só começa depois do primeiro **Compartilhar**. Desmarque **Aceitar quem não é da turma** para parar, sem tirar quem já entrou. Quem organiza vê **Entrou pelo link** ao lado do nome, e um aviso se o WhatsApp for o de outra pessoa da turma.
+
+A entrada fecha com o prazo de pagamento, no bolão, ou com o prazo de resposta, o sorteio, as contas ou o começo, nos eventos. No bolão, antes de enviar o comprovante, a própria pessoa pode mudar as cotas, até 20, ou sair. A vaquinha não tem link geral, porque é surpresa.
+
+## Escolher a data
+
+Antes de marcar, a turma pode votar. Na página dela, toque em **Enquete de data**, proponha de 2 a 10 datas e mande o link na conversa. Cada um responde se pode, talvez ou não pode, mesmo sem conta. Ao encerrar com uma data, o BORA oferece criar o evento nela.
+
+Quem tem conta na turma vê a enquete e recebe um aviso, então ela não serve para festa surpresa.
+
 ## Como funciona um evento
 
-1. Toque em **Bora marcar**, escolha o tipo e preencha data e local. A turma já entra na lista.
-2. Cada pessoa recebe um link próprio e responde se vai, sem conta e sem senha.
+1. Toque em **Bora marcar**, escolha o tipo e preencha data e local. Você pode convidar a turma toda ou deixar cada um [entrar pelo link](#entrar-pelo-link-do-evento).
+2. Cada pessoa tem um link próprio e responde se vai, sem conta e sem senha.
 3. O que vem depois depende do tipo:
 
 | Módulo | O que faz |
 | --- | --- |
-| Churrasco | Calcula as compras por quem confirmou, controla quem leva o quê e divide os gastos |
-| Almoço | Cardápio com responsáveis, restrição alimentar com consentimento e divisão dos gastos |
-| Amigo secreto | Sorteio com restrições, faixa de preço e lista de desejos |
-| Aniversário | Lembrete da data, festa com lista de presentes e vaquinha surpresa |
-| Games | Datas que se repetem, presença em cada uma, mínimo de jogadores e resumo do que aconteceu |
+| Churrasco | Calcula as compras por quem confirmou e quanto deve custar por adulto, passa a lista para cada um escolher o que leva e divide os gastos |
+| Almoço | Cardápio com responsáveis e aviso do que falta, o que cada prato contém, restrição alimentar com consentimento, rodízio de quem recebe em casa e divisão dos gastos |
+| Amigo secreto | Sorteio com restrições e grupos que não se tiram, sem repetir os pares da última vez, faixa de preço, lista de desejos e recados sem nome |
+| Aniversário | Lembrete da data, festa com lista de presentes, que várias pessoas podem dividir, e vaquinha surpresa com cartão da turma, compras e quanto sobrou |
+| Games | Datas que se repetem, presença em cada uma, mínimo de jogadores, vagas com fila de espera, times, placar, divisão dos gastos e resumo do que aconteceu |
 
 **Games.** O jogo se escolhe dentro do módulo. O RPG fala em campanha, sessão, mestre e personagem, e o mestre fica fora do mínimo de jogadores. Os outros falam em grupo, partida e organizador, que também joga. Para incluir um jogo, basta uma linha em `shared/jogos.ts` e o ícone em `src/ui/evento.tsx`.
 
-**Divisão dos gastos.** Cada um registra o que pagou. Ao fechar as contas, o BORA calcula poucas transferências para acertar tudo e gera o Pix de cada uma. Reabrir só é possível enquanto ninguém pagou.
+**Divisão dos gastos.** Cada um registra o que pagou, com a foto da nota se quiser. Ao fechar as contas, o BORA calcula poucas transferências para acertar tudo e gera o Pix de cada uma. Reabrir só é possível enquanto ninguém pagou.
 
 **O que fica escondido, e de quem:**
 
 - **Pares do amigo secreto:** ficam cifrados no banco, e nenhuma tela os mostra a quem organiza. Quem tem conta precisa estar nela. Quem não tem cria um PIN na primeira vez. Se o organizador abrir o link antes, a pessoa encontra um PIN que não criou e percebe. Quem administra o servidor tem o banco e a chave, então conseguiria decifrar.
-- **Vaquinha:** não aparece para o aniversariante, mesmo que administre a turma. O link pessoal de outro convidado, aberto fora da conta dele, mostraria.
+- **Recados do amigo secreto:** ficam cifrados como os pares, e só abrem depois da conta ou do PIN. Nenhuma tela diz quem escreveu, nem para quem organiza. Refazer o sorteio apaga as conversas.
+- **Vaquinha:** não aparece para o aniversariante, mesmo que administre a turma. O link pessoal de outro convidado, aberto fora da conta dele, mostraria. O link do cartão é o único feito para ele abrir, e só traz as mensagens.
 - **Reservas de presentes:** o aniversariante não vê. Se ele mesmo organiza a festa, tem os links de todos e poderia descobrir. A tela avisa.
 - **Restrição alimentar:** só quem criou o almoço vê de quem é. Os outros veem a quantidade. O texto também não volta na página da própria pessoa, porque quem administra a turma tem o link dela.
 
 | Link | Quem recebe | O que mostra |
 | --- | --- | --- |
-| `/e/...` | A turma toda | O evento, quem vai, itens e gastos. A vaquinha não tem este link |
+| `/e/...` | Todos | O evento, quem vai, itens, gastos e a entrada. A vaquinha não tem este link |
 | `/v/...` | Uma pessoa | O mesmo, mais a resposta, o Pix e o que é só dela |
 | `/m/...` | Um jogador | Todas as datas do jogo |
+| `/q/...` | Todos | A enquete de data e os votos |
+| `/c/...` | O aniversariante | O cartão com as mensagens da vaquinha |
 
-O BORA não envia avisos sozinho. O botão **Chamar** abre o WhatsApp com a mensagem pronta, e **Copiar resumo** gera o texto de quem vai e do que falta para colar na conversa.
+**Para facilitar:** cada pessoa põe a data no próprio calendário, o convidado pode oferecer algo que não estava na lista, e **Repetir em outra data** cria um evento novo com as mesmas pessoas e itens. No celular, dá para usar o [aplicativo de Android](#aplicativo-de-android) ou a opção "Adicionar à tela inicial" do navegador.
 
-**Para facilitar:** cada pessoa põe a data no próprio calendário, o convidado pode oferecer algo que não estava na lista, e **Repetir em outra data** cria um evento novo com as mesmas pessoas e itens. No celular, dá para instalar o BORA pela opção "Adicionar à tela inicial" do navegador.
+## Aprovar um pagamento
+
+O comprovante pode chegar pelo BORA ou só pelo WhatsApp. Nos dois casos, quem organiza confere a entrada na própria conta e toca em **Aprovar**, ao lado do nome. Vale para:
+
+- **bolões**, na lista de participantes;
+- **churrasco, almoço, festa e jogos**, no acerto da aba **Contas**, onde quem recebe também pode aprovar pelo próprio link;
+- **vaquinha**, em **Contribuições**, onde dá para registrar o valor de quem pagou sem usar o link.
+
+Quando não há comprovante no BORA, o histórico diz isso. Aprovou a pessoa errada? **Desfazer** volta atrás.
+
+Quem tem conta vê tudo o que deve, de todas as turmas, em **Avisos**, no botão **O que falta pagar**.
+
+## Avisos
+
+Quem tem conta recebe avisos na página **Avisos**:
+
+- convite, mudança de data, cancelamento e vaga que abriu na fila;
+- véspera do evento, resposta que falta, prazo do bolão e acerto em aberto;
+- comprovante para conferir, pagamento aprovado ou recusado, sorteio e resultado.
+
+Para ver também na tela, com o BORA fechado, toque em **Ligar avisos** em cada navegador. No iPhone, antes, adicione o BORA à Tela de Início. No Android, há também o [aplicativo](#aplicativo-de-android). O serviço do navegador (Google, Mozilla, Apple ou Microsoft) recebe só um sinal vazio, e o texto vem do seu servidor, que precisa de saída para a internet.
+
+Quem não tem conta continua na conversa: **Chamar** abre o WhatsApp com a mensagem pronta, e **Copiar resumo** gera o texto de quem vai e do que falta.
 
 ## Se um link ou uma conta cair em mãos erradas
 
@@ -78,19 +129,24 @@ O BORA não envia avisos sozinho. O botão **Chamar** abre o WhatsApp com a mens
 
 1. Quem administra cria a turma, cola a lista de pessoas e cadastra a chave Pix. Um bolão pode ter uma chave própria.
 2. Abre um bolão com loteria, data, prazo e valor da cota.
-3. Cada pessoa recebe um link próprio, com o código Pix no valor certo e o envio do comprovante. Não precisa de senha.
-4. O organizador confere os comprovantes, registra os jogos e publica a foto do bilhete.
-5. Ao fechar o bolão, jogos, cotas e pagamentos travam.
-6. Depois do sorteio, o sistema confere os acertos e divide o prêmio entre as cotas pagas.
+3. Compartilha o link, e cada um [entra e escolhe as cotas](#entrar-pelo-link-do-evento). Quem organiza também pode incluir as pessoas.
+4. Cada pessoa tem um link próprio, com o código Pix no valor certo e o envio do comprovante. Não precisa de senha.
+5. O organizador [aprova os pagamentos](#aprovar-um-pagamento), registra os jogos e publica a foto do bilhete.
+6. Ao fechar o bolão, jogos, cotas e pagamentos travam.
+7. Depois do sorteio, o BORA busca o resultado sozinho, confere os acertos e avisa os participantes. Quem organiza informa o prêmio que recebeu, e ele se divide entre as cotas pagas.
 
-A tela **Resultados** mostra o último concurso das nove loterias, com a premiação e a busca por concurso.
+A busca começa 20 minutos depois do horário do sorteio e se repete a cada 10, até a premiação sair. Ela só vale para bolão fechado e com o número do concurso, e só grava se o dia do concurso for o mesmo do bolão.
+
+**Repetir bolão** cria outro da mesma loteria, com as mesmas pessoas e cotas e, se você quiser, os mesmos jogos. A página **Bolões** soma quanto você pagou e recebeu em cada ano.
+
+A tela **Resultados** mostra o último concurso das nove loterias, com a premiação e a busca por concurso, e confere um jogo que não está em nenhum bolão.
 
 | Link | Quem recebe | O que mostra |
 | --- | --- | --- |
-| `/b/...` | A turma toda | Jogos, bilhete, contas, quem pagou e histórico |
+| `/b/...` | Todos | Jogos, bilhete, contas, quem pagou, histórico e a entrada |
 | `/p/...` | Uma pessoa | O mesmo, mais o Pix e o comprovante dela |
 
-Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono. Telefones, sobrenomes, chave Pix e comprovantes não aparecem no link da turma.
+Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono. Telefones, sobrenomes, chave Pix e comprovantes não aparecem no link geral.
 
 ## Regras de transparência
 
@@ -147,7 +203,7 @@ O comando grava tudo em `../bora-site/public/demo`, então os dois repositórios
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:0.2.0 .
+   docker build --tag bora:0.5.0 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
@@ -181,12 +237,44 @@ Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domí
 
 `MODO=privado` é o único que funciona por enquanto. O `publico` depende da confirmação de e-mail e das regras do site, e o servidor recusa iniciar com ele.
 
+### Atualizar para uma versão nova
+
+Faça um [backup](#backup), gere a imagem da versão nova e atualize a stack. O banco se ajusta sozinho na primeira partida. Para voltar à versão anterior, ponha a imagem dela em `BORA_IMAGE` e restaure o backup.
+
 ### Atualizar a partir do Cota Certa
 
 1. Faça um backup.
 2. Mantenha o nome da stack antiga, porque o volume com os dados leva esse nome.
 3. No `.env`, use `BANCO_NOME=cota_certa`, `BANCO_USUARIO=cota_certa` e `APELIDO=cota-certa`.
 4. Atualize a stack. Na primeira partida, cada grupo vira uma turma, e a primeira conta vira a do dono do servidor. Os links já enviados continuam valendo.
+
+## Aplicativo de Android
+
+O aplicativo abre o BORA do servidor que a pessoa escolher, então as telas estão sempre na versão do servidor. Ele acrescenta:
+
+- **Comprovante direto do banco:** toque em **Compartilhar** no aplicativo do banco e escolha o BORA. Ele abre o que falta pagar, e o arquivo já vai em **Enviar comprovante**.
+- **Avisos na tela:** em **Avisos**, toque em **Ligar ou desligar avisos**. O aplicativo pergunta ao seu servidor a cada 15 minutos, mesmo fechado, sem passar pelo Google. Com pouca bateria, pode demorar mais.
+- **Próximo evento na tela inicial**, em um widget.
+- A câmera para o comprovante, o PDF em Downloads, a agenda do celular e o botão de voltar.
+
+Na primeira tela, dá para ver a demonstração sem internet. Funciona do Android 8 em diante.
+
+O servidor precisa de HTTPS com certificado válido. Entrar com o Google não funciona dentro do aplicativo, porque o Google bloqueia; quem usa essa opção entra com e-mail e senha.
+
+Para gerar o APK, é preciso o JDK 17 e o SDK do Android 36, com `JAVA_HOME` e `ANDROID_HOME` apontando para eles:
+
+```sh
+npm ci
+npm run demo:android   # grava a demonstração dentro do aplicativo
+cd android
+./gradlew assembleRelease -Pbora.servidor=app.seudominio.com.br
+```
+
+O APK sai em `android/app/build/outputs/apk/release`. `bora.servidor` é opcional e deixa o endereço já escrito na primeira tela. A versão é a do `package.json`.
+
+Sem assinatura, o Android não instala o APK. Crie uma chave com o `keytool`, guarde-a **fora do repositório** e aponte `BORA_CHAVE` para um arquivo `.properties` com `arquivo` (caminho da chave), `nome` e `senha`. Todas as versões precisam da mesma chave: sem ela, quem já instalou teria que desinstalar para atualizar.
+
+`./gradlew assembleDebug` gera uma versão de teste, que não precisa de chave e aceita `http://localhost:3000` depois de `adb reverse tcp:3000 tcp:3000`.
 
 ## Backup
 
@@ -197,14 +285,18 @@ umask 077
 docker exec bora-db-1 pg_dump -U bora -Fc bora > "bora-$(date +%F).dump"
 ```
 
-Para restaurar em um servidor novo, crie antes o papel que isola as turmas:
+Para restaurar, no mesmo servidor ou em um novo, troque o banco por um vazio e leia a cópia. O que entrou depois dela se perde, então faça antes um backup do banco atual, se ele ainda abrir:
 
 ```sh
+docker stop bora-app-1
+docker exec bora-db-1 dropdb -U bora --if-exists bora
+docker exec bora-db-1 createdb -U bora bora
 docker exec bora-db-1 psql -U bora -d bora -c 'CREATE ROLE bora_app NOLOGIN'
-docker exec -i bora-db-1 pg_restore -U bora -d bora --clean --if-exists < bora-AAAA-MM-DD.dump
+docker exec -i bora-db-1 pg_restore -U bora -d bora < bora-AAAA-MM-DD.dump
+docker start bora-app-1
 ```
 
-Se o app já iniciou nesse servidor, o papel existe e o primeiro comando avisa isso.
+O papel `bora_app` isola as turmas e não vem no arquivo. Se ele já existe nesse servidor, o comando avisa, e basta seguir. Para voltar a uma versão anterior, atualize a stack com a imagem dela em vez do último comando.
 
 ## Desenvolvimento
 
@@ -225,15 +317,16 @@ O número fica no `package.json` e aparece na tela de entrada. Toda atualizaçã
 | Função ou módulo novo | 0.0.3 → 0.1.0 |
 | Lançamento, ou mudança que exige ação de quem instala | 0.1.0 → 1.0.0 |
 
-Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.2.0`, com o número novo.
+Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.5.0`, com o número novo.
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `shared/` | Regras usadas pelo servidor e pela interface: loterias, Pix, divisão de gastos, sorteio, datas e quantidades do churrasco |
+| `shared/` | Regras usadas pelo servidor e pela interface: loterias, Pix, divisão de gastos, sorteio, times, datas e quantidades do churrasco |
 | `server/` | API em Fastify e migrações do PostgreSQL |
 | `src/` | Interface em React e Tailwind |
+| `android/` | Aplicativo de Android, em Java e sem bibliotecas de fora |
 
-Quando a Caixa reajustar preços, altere só `shared/loterias.ts`. O atalho da Mega da Virada fica em `src/paginas/FormBolao.tsx` e some sozinho depois do sorteio.
+Quando a Caixa reajustar preços, altere só `shared/loterias.ts`. O atalho da Mega da Virada aparece e some sozinho: vale para o concurso da Mega-Sena de 31 de dezembro ou 1º de janeiro.
 
 ## Contribuir
 

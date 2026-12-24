@@ -6,7 +6,7 @@ export type Modo = 'privado' | 'publico';
 export const LIMITES = { turmas: 5, pessoas: 50 };
 
 type Tipo = 'turma' | 'pessoa' | 'convite' | 'bolao' | 'participacao' | 'jogo' | 'arquivo'
-  | 'evento' | 'convidado' | 'item' | 'despesa' | 'pagamento' | 'anexo' | 'restricao' | 'presente' | 'campanha' | 'jogador';
+  | 'evento' | 'convidado' | 'item' | 'despesa' | 'pagamento' | 'anexo' | 'restricao' | 'presente' | 'campanha' | 'jogador' | 'enquete';
 /** Aquilo que a rota recebeu no endereço, como { bolao: id }. */
 export type Alvo = { [T in Tipo]: Record<T, string> }[Tipo];
 
@@ -56,6 +56,7 @@ const ONDE: Record<Tipo, [nome: string, sql: string]> = {
   restricao: ['Restrição', doEvento('restricoes_sorteio')],
   presente: ['Presente', doEvento('presentes')],
   campanha: ['Campanha', de('campanhas k', CAMPANHA, 'k.turma_id', 'k.id')],
+  enquete: ['Enquete', de('enquetes x', { organizador_id: 'x.organizador_id' })],
   jogador: ['Jogador', de('campanha_jogadores x JOIN campanhas k ON k.id = x.campanha_id', CAMPANHA)],
 };
 

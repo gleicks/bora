@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { formatarDezena, type Loteria } from '../../shared/loterias.ts';
+import { formatarDezena, MESES, trevosDe, type Loteria } from '../../shared/loterias.ts';
+import { Campo } from './base.tsx';
 
 export const coresLoteria = (l: Loteria) => ({ '--lot': l.cor, '--lot-texto': l.corTexto }) as CSSProperties;
 
@@ -66,6 +67,19 @@ export function VolanteMarcar({ l, marcados, mudar }: { l: Loteria; marcados: (n
     <div className={`grid gap-1 ${colunasDe(l) < 10 ? 'max-w-96' : ''}`} style={estilo}>
       {numeros(l).map((n) => casa(String(n), n, marcados.includes(n), `Número ${n}`, () => mudar(marcados.includes(n) ? marcados.filter((m) => m !== n) : [...marcados, n]), cheio))}
     </div>
+  );
+}
+
+/** Mês da sorte, time do coração ou trevos, nas loterias que têm. */
+export function CampoExtra({ l, extra, mudar }: { l: Loteria; extra: string; mudar: (extra: string) => void }) {
+  if (l.extra === 'mes') return <Campo rotulo="Mês da sorte"><select className="campo" value={extra} onChange={(e) => mudar(e.target.value)}><option value="">Escolha o mês</option>{MESES.map((m) => <option key={m}>{m}</option>)}</select></Campo>;
+  if (l.extra === 'time') return <Campo rotulo="Time do coração"><input className="campo" value={extra} onChange={(e) => mudar(e.target.value)} maxLength={40} /></Campo>;
+  if (l.extra !== 'trevos') return null;
+  const trevos = trevosDe(extra);
+  return (
+    <fieldset><legend className="mb-1 font-semibold">Trevos</legend><div className="grid max-w-xs grid-cols-6 gap-1" style={coresLoteria(l)}>
+      {[1, 2, 3, 4, 5, 6].map((t) => <button key={t} type="button" aria-pressed={trevos.includes(t)} className={`casa aspect-auto min-h-11 ${trevos.includes(t) ? 'border-(--lot) bg-(--lot) text-(--lot-texto)' : 'border-contorno hover:bg-balcao'}`} onClick={() => mudar((trevos.includes(t) ? trevos.filter((x) => x !== t) : [...trevos, t]).sort().join(' '))}>{t}</button>)}
+    </div></fieldset>
   );
 }
 

@@ -7,7 +7,7 @@ import { useDados } from '../api.ts';
 import { plural, reais } from '../formato.ts';
 import { Abas, Carregando, Dialogo, Papel } from '../ui/base.tsx';
 import { deBolao, quadroDe, TabelaMarcados, type CampanhaResumo } from '../ui/listas.tsx';
-import { Quadro } from '../ui/tabela.tsx';
+import { NomeLinha, Quadro, Tabela } from '../ui/tabela.tsx';
 import { SemTurma, TopoModulo } from './Modulo.tsx';
 import { CartaoResultado, type ItemResultado } from './Resultados.tsx';
 
@@ -17,7 +17,7 @@ export interface Resumo {
   token: string; gere: boolean; meuToken: string | null; meuPagamento: 'pendente' | 'em_analise' | 'pago' | null;
   pessoas: number; pagos: number; emAnalise: number | null; cotasPagas: number; jogos: number;
 }
-export interface TurmaResumo { id: string; nome: string; descricao: string; papel: 'admin' | 'membro'; temPix: boolean; pessoas: number; boloes: number }
+export interface TurmaResumo { id: string; nome: string; descricao: string; papel: 'admin' | 'membro'; temPix: boolean; pessoas: number; boloes: number; pedidos: number }
 export interface Aniversario { pessoaId: string; nome: string; turmaId: string; turma: string; data: string; faltam: number }
 export interface DadosInicio { boloes: Resumo[]; eventos: ResumoEvento[]; campanhas: (CampanhaResumo & { turma: string })[]; aniversarios: Aniversario[]; turmas: TurmaResumo[] }
 
@@ -27,7 +27,7 @@ export function proximoPasso(b: Resumo): { texto: string; urgente: boolean } {
   if (!b.gere) {
     if (b.status === 'cancelado') return { texto: 'Cancelado', urgente: false };
     if (b.status === 'apurado') return { texto: b.premio === null ? 'Resultado conferido' : b.premio ? `Prêmio de ${reais(b.premio)}` : 'Encerrado, sem prêmio', urgente: false };
-    if (!b.meuPagamento) return { texto: 'Você não está neste bolão', urgente: false };
+    if (!b.meuPagamento) return { texto: b.status === 'aberto' && !passou && +new Date(b.pagarAte) > Date.now() ? 'Toque para participar' : 'Você não está neste bolão', urgente: false };
     if (b.meuPagamento === 'pago') return { texto: 'Sua parte está paga', urgente: false };
     if (b.status === 'fechado') return { texto: 'Você ficou fora', urgente: false };
     return b.meuPagamento === 'em_analise' ? { texto: 'Seu comprovante está em conferência', urgente: false } : { texto: 'Pague a sua parte', urgente: true };
@@ -36,7 +36,7 @@ export function proximoPasso(b: Resumo): { texto: string; urgente: boolean } {
   if (b.status === 'apurado') return b.premio === null ? { texto: 'Informe se houve prêmio', urgente: true } : { texto: b.premio ? `Prêmio de ${reais(b.premio)}` : 'Encerrado, sem prêmio', urgente: false };
   if (b.status === 'fechado') return passou ? { texto: 'Registre o resultado', urgente: true } : { texto: 'Tudo pronto para o sorteio', urgente: false };
   if (b.emAnalise) return { texto: `Confira ${plural(b.emAnalise, 'comprovante', 'comprovantes')}`, urgente: true };
-  if (!b.pessoas) return { texto: 'Inclua os participantes', urgente: true };
+  if (!b.pessoas) return { texto: 'Compartilhe para começar', urgente: true };
   if (b.pagos < b.pessoas) return { texto: `Falta receber de ${plural(b.pessoas - b.pagos, 'pessoa', 'pessoas')}`, urgente: false };
   if (!b.jogos) return { texto: 'Registre os jogos', urgente: true };
   return { texto: 'Pronto para fechar', urgente: true };
@@ -73,7 +73,7 @@ export function Boloes() {
   const { proximo, urgentes } = quadroDe(itens);
   const premios = dados.boloes.reduce((t, b) => t + (b.premio ?? 0), 0);
   return (
-    <main className="mx-auto max-w-6xl space-y-5 px-4 py-8">
+    <main className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:py-8">
       <TopoModulo modulo="boloes">{dados.turmas.length > 0 && <BotaoNovo turmas={dados.turmas} texto="Novo bolão" destino="novo-bolao" />}</TopoModulo>
       {!dados.turmas.length ? <SemTurma /> : (
         <>
@@ -84,8 +84,28 @@ export function Boloes() {
             : encerrados.length ? <TabelaMarcados rotulo="Bolões encerrados" itens={encerrados} comTurma={varias} boloes /> : <Papel><p>Nenhum bolão encerrado.</p></Papel>}
         </>
       )}
+      <ContaPorAno />
       <div className="pt-5"><UltimosResultados /></div>
     </main>
+  );
+}
+
+/** O que a pessoa pagou e recebeu, somando todas as turmas dela. */
+function ContaPorAno() {
+  const { dados } = useDados<{ anos: { ano: number; boloes: number; pago: number; recebido: number; aReceber: number }[] }>('/api/boloes/conta');
+  if (!dados?.anos.length) return null;
+  return (
+    <section className="pt-5">
+      <h2 className="text-2xl">Sua conta por ano</h2>
+      <p className="mt-1 mb-4 text-lapis">As cotas que você pagou e a sua parte dos prêmios. Só você vê.</p>
+      <Tabela rotulo="Sua conta nos bolões, por ano" itens={dados.anos} chave={(a) => String(a.ano)} colunas={[
+        { titulo: 'Ano', celula: (a) => <NomeLinha titulo={String(a.ano)} abaixo={plural(a.boloes, 'bolão', 'bolões')} /> },
+        { titulo: 'Você pagou', celula: (a) => reais(a.pago) },
+        { titulo: 'Você recebeu', celula: (a) => reais(a.recebido) },
+        { titulo: 'A receber', celula: (a) => a.aReceber > 0 && reais(a.aReceber) },
+        { titulo: 'Saldo', celula: (a) => <strong>{reais(a.recebido - a.pago)}</strong> },
+      ]} />
+    </section>
   );
 }
 

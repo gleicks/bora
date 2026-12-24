@@ -6,7 +6,7 @@ import test, { after, before } from 'node:test';
 import { brotliCompressSync } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { bancoEmbutido } from '../scripts/pglite.ts';
-import { criarApp } from '../server/app.ts';
+import { criarApp, lerProxies } from '../server/app.ts';
 import { criarPrimeiroUsuario } from '../server/auth.ts';
 import { migrar } from '../server/db.ts';
 import { PAGINAS } from '../shared/paginas.ts';
@@ -64,6 +64,11 @@ test('escrever o endereço de outro jeito não escapa do limite de tentativas ne
   assert.equal(respostas[0]!.statusCode, 401);
   assert.equal(respostas[0]!.headers['cache-control'], 'no-store');
   assert.equal(respostas.at(-1)!.statusCode, 429);
+});
+
+test('PROXIES errado impede o servidor de ligar, em vez de juntar todo mundo em um endereço só', () => {
+  assert.deepEqual(['0', '1', ' 2 '].map((t) => lerProxies(t)), [0, 1, 2]);
+  for (const errado of ['', 'um', '-1', '1.5', '1e3']) assert.throws(() => lerProxies(errado), /PROXIES/);
 });
 
 test('erro do servidor traz um código para todos, e os detalhes só para o dono', async (t) => {

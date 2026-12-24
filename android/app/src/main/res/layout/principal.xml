@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/raiz"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/papel">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/recebido"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:background="@color/caneta_clara"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp"
+            android:visibility="gone">
+
+            <TextView style="@style/Texto" android:layout_width="0dp" android:layout_marginEnd="12dp" android:layout_weight="1" android:text="@string/recebido" />
+            <Button android:id="@+id/descartar" style="@style/Botao" android:layout_width="wrap_content" android:paddingHorizontal="16dp" android:text="@string/descartar" />
+        </LinearLayout>
+
+        <FrameLayout android:id="@+id/pagina" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progresso"
+        style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/escolha"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/papel"
+        android:clickable="true"
+        android:fillViewport="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="vertical" android:padding="24dp">
+
+            <ImageView android:layout_width="220dp" android:layout_height="91dp" android:layout_marginBottom="28dp" android:contentDescription="@string/logo" android:src="@drawable/logo" />
+            <TextView style="@style/Titulo" android:text="@string/escolha_titulo" />
+            <TextView style="@style/Texto" android:layout_marginTop="8dp" android:text="@string/escolha_texto" android:textColor="@color/lapis" />
+            <TextView style="@style/Texto" android:layout_marginTop="24dp" android:labelFor="@+id/endereco" android:text="@string/endereco" android:textStyle="bold" />
+            <EditText
+                android:id="@id/endereco"
+                style="@style/Texto"
+                android:layout_marginTop="6dp"
+                android:autofillHints="url"
+                android:background="@drawable/campo"
+                android:hint="@string/endereco_exemplo"
+                tools:ignore="LabelFor"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:minHeight="52dp"
+                android:paddingHorizontal="14dp"
+                android:textColorHint="@color/lapis" />
+            <TextView android:id="@+id/aviso" style="@style/Texto" android:layout_marginTop="8dp" android:accessibilityLiveRegion="polite" android:textColor="@color/falta" android:visibility="gone" />
+            <Button android:id="@+id/continuar" style="@style/Botao.Principal" android:layout_marginTop="16dp" android:text="@string/continuar" />
+            <Button android:id="@+id/demo" style="@style/Botao" android:layout_marginTop="28dp" android:text="@string/ver_demo" />
+            <TextView style="@style/Texto" android:layout_marginTop="8dp" android:gravity="center" android:text="@string/demo_texto" android:textColor="@color/lapis" android:textSize="15sp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <ScrollView
+        android:id="@+id/falha"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/papel"
+        android:clickable="true"
+        android:fillViewport="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="vertical" android:padding="24dp">
+
+            <TextView style="@style/Titulo" android:text="@string/erro_titulo" />
+            <TextView android:id="@+id/motivo" style="@style/Texto" android:layout_marginTop="8dp" android:accessibilityLiveRegion="polite" />
+            <Button android:id="@+id/tentar" style="@style/Botao.Principal" android:layout_marginTop="24dp" android:text="@string/tentar" />
+            <Button android:id="@+id/trocar" style="@style/Botao" android:layout_marginTop="12dp" android:text="@string/trocar" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

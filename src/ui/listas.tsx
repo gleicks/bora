@@ -20,8 +20,10 @@ export interface Marcado {
 export function deEvento(e: ResumoEvento): Marcado {
   const Icone = e.jogo ? ICONES_JOGOS[e.jogo] : ICONES[e.modulo];
   const passo = passoEvento(e);
-  const gerir = e.campanhaId ? `/campanhas/${e.campanhaId}` : `/eventos/${e.id}`;
-  const minha = e.meuToken && `/${e.campanhaId ? 'm' : 'v'}/${e.meuToken}`;
+  // O jogo abre no grupo, que reúne as datas. Quando há dinheiro a acertar, abre direto na data.
+  const noGrupo = e.campanhaId && !e.devo && !e.emAnalise;
+  const gerir = noGrupo ? `/campanhas/${e.campanhaId}` : `/eventos/${e.id}`;
+  const minha = noGrupo ? e.meuToken && `/m/${e.meuToken}` : e.tokenNaData && `/v/${e.tokenNaData}`;
   return {
     id: e.id, titulo: e.titulo, abaixo: e.local, em: e.em, icone: <IconeLinha cor={EVENTOS[e.modulo].cor}><Icone size={20} aria-hidden /></IconeLinha>,
     para: e.gere && !(passo.pessoal && minha) ? gerir : minha || `/e/${e.token}`, state: { app: true, ...(e.gere ? { gerir } : {}) },
@@ -44,30 +46,31 @@ export function deBolao(b: Resumo): Marcado {
 export function TabelaMarcados({ rotulo, itens, comTurma, boloes, geral }: { rotulo: string; itens: Marcado[]; comTurma?: boolean; boloes?: boolean; geral?: boolean }) {
   const colunas: Coluna<Marcado>[] = [
     { titulo: boloes ? 'Bolão' : 'Evento', classe: 'lg:w-[28%]', celula: (m) => <NomeLinha icone={m.icone} para={m.para} state={m.state} titulo={m.titulo} abaixo={m.abaixo} /> },
-    { titulo: boloes ? 'Sorteio' : 'Data', classe: 'lg:whitespace-nowrap', celula: (m) => <><span className="block font-semibold text-tinta">{diaCurto(m.em)}, {hora(m.em)}</span>{m.ativo && !m.cancelado && <span className="text-lapis">{falta(m.em)}</span>}</> },
-    ...(boloes ? [{ titulo: 'Cota', celula: (m: Marcado) => m.cota !== null && reais(m.cota) }] : [{ titulo: 'Tipo', celula: (m: Marcado) => m.tipo }]),
-    { titulo: 'Organizador', celula: (m) => m.organizador },
-    ...(comTurma ? [{ titulo: 'Turma', celula: (m: Marcado) => m.turma }] : []),
-    { titulo: boloes ? 'Pagaram' : geral ? 'Participação' : 'Confirmados', classe: 'lg:whitespace-nowrap', celula: (m) => m.progresso && <Progresso feito={m.progresso[0]} total={m.progresso[1]} /> },
-    { titulo: 'Situação', classe: 'max-lg:col-span-2 lg:w-[20%]', celula: (m) => <Passo {...m.passo} /> },
+    { titulo: boloes ? 'Sorteio' : 'Data', classe: 'lg:whitespace-nowrap', celular: 'max-lg:pl-13', celula: (m) => <><span className="block font-semibold text-tinta">{diaCurto(m.em)}, {hora(m.em)}</span>{m.ativo && !m.cancelado && <span className="text-lapis">{falta(m.em)}</span>}</> },
+    ...(boloes ? [{ titulo: 'Cota', celular: false as const, celula: (m: Marcado) => m.cota !== null && reais(m.cota) }] : [{ titulo: 'Tipo', celular: false as const, celula: (m: Marcado) => m.tipo }]),
+    { titulo: 'Organizador', celular: false, celula: (m) => m.organizador },
+    ...(comTurma ? [{ titulo: 'Turma', celular: 'max-lg:order-1 max-lg:col-span-2 max-lg:pl-13 max-lg:text-lapis', celula: (m: Marcado) => m.turma }] : []),
+    { titulo: boloes ? 'Pagaram' : geral ? 'Participação' : 'Confirmados', classe: 'lg:whitespace-nowrap', celular: 'max-lg:col-start-2 max-lg:min-w-16 max-lg:text-lapis', celula: (m) => m.progresso && <Progresso feito={m.progresso[0]} total={m.progresso[1]} /> },
+    { titulo: 'Situação', classe: 'lg:w-[20%]', celular: 'max-lg:order-2 max-lg:col-span-2 max-lg:pl-13', celula: (m) => <Passo {...m.passo} /> },
   ];
   return <Tabela rotulo={rotulo} colunas={colunas} itens={itens} chave={(m) => m.id} apagado={(m) => m.cancelado} />;
 }
 
-export interface CampanhaResumo { id: string; nome: string; jogo: Jogo; sistema: string; status: 'ativa' | 'encerrada'; mestre: string | null; meuToken: string | null; gere: boolean; jogadores: number; turma?: string }
+export interface CampanhaResumo { id: string; nome: string; jogo: Jogo; sistema: string; status: 'ativa' | 'encerrada'; mestre: string | null; meuToken: string | null; token: string | null; gere: boolean; jogadores: number; turma?: string }
 function IconeJogo({ jogo }: { jogo: Jogo }) {
   const Icone = ICONES_JOGOS[jogo];
   return <IconeLinha cor={EVENTOS.jogo.cor}><Icone size={20} aria-hidden /></IconeLinha>;
 }
+const situacaoCampanha = (k: CampanhaResumo) => (k.status === 'encerrada' ? 'Encerrado' : k.gere || k.meuToken ? 'Ativo' : k.token ? 'Toque para participar' : 'Você não participa');
 export function TabelaCampanhas({ itens, comTurma }: { itens: CampanhaResumo[]; comTurma?: boolean }) {
   return (
     <Tabela rotulo="Jogos" itens={itens} chave={(k) => k.id} apagado={(k) => k.status === 'encerrada'} colunas={[
-      { titulo: 'Nome', classe: 'lg:w-[34%]', celula: (k) => <NomeLinha icone={<IconeJogo jogo={k.jogo} />} para={k.gere ? `/campanhas/${k.id}` : k.meuToken && `/m/${k.meuToken}`} state={{ app: true, ...(k.gere ? { gerir: `/campanhas/${k.id}` } : {}) }} titulo={k.nome} /> },
-      { titulo: 'Jogo', celula: (k) => (k.sistema ? `${JOGOS[k.jogo].nome}, ${k.sistema}` : JOGOS[k.jogo].nome) },
-      { titulo: 'Organizador', celula: (k) => k.mestre },
-      ...(comTurma ? [{ titulo: 'Turma', celula: (k: CampanhaResumo) => k.turma }] : []),
-      { titulo: 'Participantes', celula: (k) => plural(k.jogadores, 'pessoa', 'pessoas') },
-      { titulo: 'Situação', celula: (k) => (k.status === 'encerrada' ? 'Encerrado' : k.gere || k.meuToken ? 'Ativo' : 'Você não participa') },
+      { titulo: 'Nome', classe: 'lg:w-[34%]', celula: (k) => <NomeLinha icone={<IconeJogo jogo={k.jogo} />} para={k.gere ? `/campanhas/${k.id}` : k.meuToken ? `/m/${k.meuToken}` : k.status === 'ativa' && k.token ? `/e/${k.token}` : null} state={{ app: true, ...(k.gere ? { gerir: `/campanhas/${k.id}` } : {}) }} titulo={k.nome} abaixo={(k.status === 'encerrada' || !(k.gere || k.meuToken)) && <span className="lg:hidden">{situacaoCampanha(k)}</span>} /> },
+      { titulo: 'Jogo', celular: 'max-lg:pl-13', celula: (k) => (k.sistema ? `${JOGOS[k.jogo].nome}, ${k.sistema}` : JOGOS[k.jogo].nome) },
+      { titulo: 'Organizador', celular: false, celula: (k) => k.mestre },
+      ...(comTurma ? [{ titulo: 'Turma', celular: 'max-lg:order-1 max-lg:col-span-2 max-lg:pl-13 max-lg:text-lapis', celula: (k: CampanhaResumo) => k.turma }] : []),
+      { titulo: 'Participantes', celular: 'max-lg:col-start-2 max-lg:text-lapis', celula: (k) => plural(k.jogadores, 'pessoa', 'pessoas') },
+      { titulo: 'Situação', celular: false, celula: situacaoCampanha },
     ]} />
   );
 }

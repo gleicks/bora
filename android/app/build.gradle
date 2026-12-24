@@ -1,0 +1,54 @@
+import groovy.json.JsonSlurper
+
+plugins { id 'com.android.application' }
+
+// A versão é a mesma do sistema, lida do package.json.
+def versao = new JsonSlurper().parseText(providers.fileContents(rootProject.layout.projectDirectory.file('../package.json')).asText.get()).version as String
+def (maior, menor, ajuste) = versao.tokenize('.')*.toInteger()
+
+// A chave de assinatura fica fora do repositório. O caminho do arquivo que a descreve vem de BORA_CHAVE.
+def arquivoChave = providers.environmentVariable('BORA_CHAVE').orNull
+def chave = new Properties()
+if (arquivoChave) file(arquivoChave).withInputStream { chave.load(it) }
+
+android {
+    namespace = 'br.com.quembora.app'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+
+    defaultConfig {
+        applicationId = 'br.com.quembora.app'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = maior * 10000 + menor * 100 + ajuste
+        versionName = versao
+        resValue 'string', 'servidor_sugerido', providers.gradleProperty('bora.servidor').getOrElse('')
+    }
+    buildFeatures { resValues = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        if (arquivoChave) {
+            bora {
+                storeFile = file(chave['arquivo'])
+                storePassword = chave['senha']
+                keyAlias = chave['nome']
+                keyPassword = chave['senha']
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix = '.teste' }
+        release { if (arquivoChave) signingConfig = signingConfigs.bora }
+    }
+    lint { abortOnError = true }
+}
+
+// Sem a demonstração, o botão dela abriria uma página vazia.
+def demo = file('src/main/assets/demo/index.html')
+tasks.named('preBuild') {
+    def existe = demo.exists()
+    doFirst { if (!existe) throw new GradleException('Gere a demonstração antes: npm run demo:android') }
+}

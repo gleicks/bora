@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As mesmas de src/estilo.css. -->
+<resources>
+    <color name="papel">#ffffff</color>
+    <color name="tinta">#12233b</color>
+    <color name="lapis">#52627a</color>
+    <color name="contorno">#8292a8</color>
+    <color name="caneta">#0b51ab</color>
+    <color name="caneta_escura">#083a7c</color>
+    <color name="caneta_clara">#e6effb</color>
+    <color name="falta">#b0241c</color>
+</resources>

@@ -86,7 +86,9 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
   pg = (await ok('', 'POST', `/api/publico/convidado/${contribuinte}/pagamentos/${pg.id}/comprovante`, PNG, { tipo: 'image/png' })).devo[0];
   const campanha = { nome: 'K', jogo: 'rpg', mestreId: contato, inicio: daqui(48), frequencia: 'semanal' };
   const k = (await ok(dono, 'POST', `/api/turmas/${turma}/campanhas`, { ...campanha, jogadorIds: [] })).id;
-  const jogador = (await ok(dono, 'GET', `/api/campanhas/${k}`)).jogadores[0].id;
+  const { jogadores: [{ id: jogador }], sessoes: [{ id: partida }] } = await ok(dono, 'GET', `/api/campanhas/${k}`);
+  await ok(dono, 'POST', `/api/turmas/${turma}/enquetes`, { titulo: 'Quando?', datas: [daqui(48), daqui(72)] });
+  const enquete = (await db.q('SELECT id FROM enquetes WHERE turma_id = $1', [turma]))[0]!.id;
 
   // [endereço, corpo, o que o membro recebe]
   const DE_TURMA: Record<string, [string, unknown, number]> = {
@@ -105,6 +107,7 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
     'PUT /api/boloes/:id': [b, bolao, 403],
     'DELETE /api/boloes/:id': [b, undefined, 403],
     'POST /api/boloes/:id/fechar': [b, undefined, 403],
+    'POST /api/boloes/:id/repetir': [b, { titulo: 'X', sorteioEm: daqui(48), pagarAte: daqui(24), jogos: true }, 403],
     'POST /api/boloes/:id/reabrir': [b, { motivo: 'teste' }, 403],
     'POST /api/boloes/:id/cancelar': [b, { motivo: 'teste' }, 403],
     'POST /api/boloes/:id/participacoes': [b, { pessoaIds: [contato], cotas: 1 }, 403],
@@ -132,12 +135,28 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
     'POST /api/convidados/:id/novo-link': [c.id, undefined, 403],
     'POST /api/jogadores/:id/novo-link': [jogador, undefined, 403],
     'POST /api/boloes/:id/novo-link': [b, undefined, 403],
+    'PUT /api/boloes/:id/entrada': [b, { aceita: true }, 403],
+    'PUT /api/eventos/:id/entrada': [e, { aceita: true }, 403],
+    'PUT /api/campanhas/:id/entrada': [k, { aceita: true }, 403],
+    'POST /api/campanhas/:id/novo-link': [k, undefined, 403],
+    'POST /api/pessoas/:id/pedido': [contato, { aceitar: true }, 403],
     'POST /api/participacoes/:id/novo-link': [p, undefined, 403],
     'PUT /api/convidados/:id/presenca': [c.id, { resposta: 'vou' }, 403],
     'PUT /api/convidados/:id/divide': [c.id, { divide: false }, 403],
     'PUT /api/convidados/:id/pix': [c.id, { pixTipo: '' }, 403],
     'DELETE /api/convidados/:id': [c.id, undefined, 403],
     'POST /api/eventos/:id/itens': [e, { itens: [{ nome: 'X' }] }, 403],
+    'POST /api/eventos/:id/compras': [e, undefined, 403],
+    'POST /api/despesas/:id/nota': [ev.despesas[0].id, PNG, 403],
+    'DELETE /api/anexos/:id': [pg.comprovantes[0].id, undefined, 403],
+    'POST /api/eventos/:id/contribuicoes': [vaquinha, { convidadoId: c.id, valor: 1 }, 403],
+    'POST /api/eventos/:id/cartao': [vaquinha, undefined, 403],
+    'PUT /api/eventos/:id/anfitriao': [e, { pessoaId: null }, 403],
+    'POST /api/eventos/:id/times': [partida, { quantos: 2 }, 403],
+    'PUT /api/eventos/:id/placar': [partida, { pontos: [1, 2] }, 403],
+    'POST /api/turmas/:id/enquetes': [turma, { titulo: 'X', datas: [daqui(5), daqui(6)] }, 200],
+    'POST /api/enquetes/:id/situacao': [enquete, { aberta: false }, 403],
+    'DELETE /api/enquetes/:id': [enquete, undefined, 403],
     'PUT /api/itens/:id': [ev.itens[0].id, { responsavelId: null }, 403],
     'DELETE /api/itens/:id': [ev.itens[0].id, undefined, 403],
     'POST /api/eventos/:id/despesas': [e, { convidadoId: c.id, descricao: 'X', valor: 1 }, 403],
@@ -165,7 +184,9 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
   const SEM_TURMA = [
     'GET /api/saude', 'POST /api/login', 'POST /api/logout', 'GET /api/eu', 'PUT /api/eu', 'POST /api/sair-de-todos', 'POST /api/senha', 'POST /api/organizador', 'GET /api/erros',
     'POST /api/login/codigo', 'POST /api/duas-etapas/iniciar', 'POST /api/duas-etapas/ativar', 'POST /api/duas-etapas/codigos', 'POST /api/duas-etapas/desligar', 'DELETE /api/contas/:id/duas-etapas',
-    'GET /api/contas', 'POST /api/contas/:id/aprovar', 'DELETE /api/contas/:id', 'GET /api/google/ligar', 'DELETE /api/google', 'POST /api/contas/:id/link-senha', 'GET /api/inicio', 'POST /api/turmas', 'POST /api/convites/:token/aceitar',
+    'GET /api/contas', 'POST /api/contas/:id/aprovar', 'DELETE /api/contas/:id', 'POST /api/google/ligar', 'DELETE /api/google', 'POST /api/contas/:id/bloqueio', 'GET /api/eu/dados', 'POST /api/eu/apagar',
+    'GET /api/avisos', 'POST /api/avisos/lidos', 'GET /api/avisos/novos', 'POST /api/aparelhos', 'GET /api/boloes/conta',
+    'POST /api/contas/:id/link-senha', 'GET /api/inicio', 'POST /api/turmas', 'POST /api/convites/:token/aceitar',
     'GET /api/loterias', 'GET /api/loterias/:loteria/proximo', 'GET /api/loterias/:loteria/resultado', 'GET /api/loterias/:loteria/resultado/:concurso',
   ];
   const novas = privado.rotas.filter((r) => !DE_TURMA[r] && !SEM_TURMA.includes(r) && !r.includes(' /api/publico/'));
@@ -294,6 +315,12 @@ test('link de senha: só o dono gera, vale uma vez e derruba as sessões', async
   const vencido = (await ok(dono, 'POST', `/api/contas/${conta.id}/link-senha`)).token;
   await db.q(`UPDATE links_senha SET expira_em = now() - interval '1 second' WHERE token_hash = $1`, [resumo(vencido)]);
   await recusa(404, /venceu/, '', 'POST', '/api/publico/senha', { token: vencido, nova: 'outra-senha-boa' });
+
+  // Quem lembrou da senha e a trocou não deixa um link aberto por 24 horas.
+  const { token: sobrou } = await ok(dono, 'POST', `/api/contas/${conta.id}/link-senha`);
+  const { cookie: dentro } = await chamar('', 'POST', '/api/login', { email, senha: 'outra-senha-boa' });
+  await ok(dentro, 'POST', '/api/senha', { atual: 'outra-senha-boa', nova: 'senha-lembrada-1' });
+  await recusa(404, /venceu/, '', 'POST', '/api/publico/senha', { token: sobrou, nova: 'senha-de-estranho' });
 });
 
 test('Pix do bolão substitui o da turma, e toda troca de destino aparece no histórico', async () => {

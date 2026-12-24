@@ -1,4 +1,4 @@
-import { UserRound, UsersRound } from 'lucide-react';
+import { Bell, House, UserRound, UsersRound } from 'lucide-react';
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import type { verConta } from '../../server/auth.ts';
@@ -7,12 +7,15 @@ import { EVENTOS, INFO_MODULOS, type Modulo } from '../../shared/modulos.ts';
 import { api, useDados } from '../api.ts';
 import { Campo, Carregando, useAcao } from '../ui/base.tsx';
 import { FormCodigo } from '../ui/codigo.tsx';
+import { NO_APP, TROCAR_SERVIDOR } from '../links.ts';
 import { ICONES_MODULOS, rotaModulo } from '../ui/evento.tsx';
-import { GitHub, Logo, Marca } from '../ui/marca.tsx';
+import { GitHub, Logo, Marca, Simbolo } from '../ui/marca.tsx';
 
-/** `pendentes` são os pedidos de conta, que só o dono do servidor recebe. */
-export type Usuario = ReturnType<typeof verConta> & { pendentes: number };
+/** `avisos` são os que a pessoa ainda não viu. `pendentes` são os pedidos de conta, que só o dono do servidor recebe. */
+export type Usuario = ReturnType<typeof verConta> & { avisos: number; pendentes: number };
 export const useUsuario = () => useOutletContext<{ usuario: Usuario; setDados: (u: Usuario) => void; setModulo: (m: Modulo | null) => void }>();
+
+export const sair = async () => { await api('POST', '/api/logout'); location.assign(import.meta.env.BASE_URL); };
 
 /** Área de quem tem conta: mostra o login até haver uma sessão. */
 export function Area() {
@@ -27,10 +30,11 @@ export function Area() {
   if (usuario) {
     return (
       <>
-        {__DEMO__ && <p className="bg-tinta px-4 py-2 text-center text-[0.9375rem] text-white">Demonstração com dados inventados. Nada do que você mudar é salvo. <a href="/" className="font-semibold whitespace-nowrap underline underline-offset-3">Voltar ao site</a></p>}
+        {__DEMO__ && <p className="bg-tinta px-4 py-2 text-center text-[0.9375rem] text-white">Demonstração com dados inventados. Nada do que você mudar é salvo. <a href="/" className="font-semibold whitespace-nowrap underline underline-offset-3">{VOLTAR_DEMO}</a></p>}
         <Navegacao usuario={usuario} aberto={modulo} />
         {/* O cabeçalho continua na tela enquanto a página chega. */}
-        <Suspense fallback={<Carregando />}><Outlet context={{ usuario, setDados, setModulo }} /></Suspense>
+        <div className="max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]"><Suspense fallback={<Carregando />}><Outlet context={{ usuario, setDados, setModulo }} /></Suspense></div>
+        <Barra usuario={usuario} />
       </>
     );
   }
@@ -38,20 +42,44 @@ export function Area() {
   return <Carregando erro={erro} tentar={recarregar} />;
 }
 
-/** Um ícone por módulo no cabeçalho. O nome abre com o mouse ou o teclado e fica aberto no módulo atual. */
+const VOLTAR_DEMO = NO_APP ? 'Sair da demonstração' : 'Voltar ao site';
+
+/** O que espera a pessoa em cada item da navegação. O leitor de tela ouve o que o número conta. */
+const novidades = (u: Usuario): Record<string, [number, string]> => ({ '/avisos': [u.avisos, 'avisos novos'], '/conta': [u.pendentes, 'pedidos de conta'] });
+
+/** No celular, a navegação fica embaixo. Tudo o que não está nela parte da tela inicial. */
+function Barra({ usuario }: { usuario: Usuario }) {
+  const { pathname } = useLocation();
+  const itens = [{ para: '/', nome: 'Início', Icone: House }, { para: '/turmas', nome: 'Turmas', Icone: UsersRound }, { para: '/avisos', nome: 'Avisos', Icone: Bell }, { para: '/conta', nome: 'Conta', Icone: UserRound }];
+  const atual = itens.findLast((i) => pathname.startsWith(i.para));
+  return (
+    <nav aria-label="Principal" className="barra font-marca">
+      {itens.map((i) => {
+        const [quantos, oque] = novidades(usuario)[i.para] ?? [0, ''];
+        return <Link key={i.para} to={i.para} aria-current={pathname === i.para ? 'page' : undefined} className={`barra-item ${i === atual ? 'barra-atual' : ''}`}>
+          <span><i.Icone size={22} aria-hidden /></span>{i.nome}
+          {quantos > 0 && <span className="absolute top-1 left-[calc(50%+0.375rem)] grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1 text-xs text-white"><span className="sr-only">, {oque}: </span>{quantos > 99 ? '99+' : quantos}</span>}
+        </Link>;
+      })}
+    </nav>
+  );
+}
+
+/** Um ícone por módulo no cabeçalho. No computador, o nome abre com o mouse ou o teclado e fica aberto no módulo atual. */
 function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | null }) {
   const { pathname } = useLocation();
   const { ocupado, executar } = useAcao();
-  const estilo = ({ isActive }: { isActive: boolean }) => `relative flex min-h-11 items-center gap-2 rounded-xl px-2.5 max-sm:gap-1.5 max-sm:px-1.5 max-sm:text-[0.9375rem] ${isActive ? 'bg-caneta-clara text-caneta' : 'text-lapis hover:text-tinta'}`;
+  const estilo = ({ isActive }: { isActive: boolean }) => `relative flex min-h-11 items-center gap-2 rounded-xl px-2.5 ${isActive ? 'bg-caneta-clara text-caneta' : 'text-lapis hover:text-tinta'}`;
+  const numero = (para: string) => { const [quantos, oque] = novidades(usuario)[para]!; return quantos > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">, {oque}: </span>{quantos > 99 ? '99+' : quantos}</span>; };
   /** Resultados pertence a Bolões, e os grupos de jogo, a Games. */
   const dentro = (id: Modulo) => id === aberto || (id === 'boloes' && pathname.startsWith('/resultados')) || (id === 'games' && pathname.startsWith('/campanhas'));
   return (
     <header className="border-b border-linha bg-papel font-marca">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 px-4 py-2 max-md:gap-x-1">
-        <Link to="/" aria-label="BORA, escolher módulo" className="flex min-h-11 items-center"><Marca /></Link>
+      <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2 md:gap-4">
+        <Link to="/" aria-label="BORA, escolher módulo" className="flex min-h-11 shrink-0 items-center">{pathname === '/' ? <Marca /> : <><span className="max-md:hidden"><Marca /></span><span className="md:hidden"><Simbolo tamanho={42} /></span></>}</Link>
         {/* Na tela inicial os módulos já são a página inteira. */}
         {pathname !== '/' && (
-          <nav aria-label="Módulos" className="flex gap-1 max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:justify-between max-md:overflow-x-auto max-md:px-2 max-md:pt-1.5 max-md:pb-1">
+          <nav aria-label="Módulos" className="flex flex-1 justify-between gap-0.5 md:flex-none md:gap-1">
             {INFO_MODULOS.filter((m) => usuario.modulos.includes(m.id)).map((m) => {
               const Icone = ICONES_MODULOS[m.id];
               const cor = m.tipos[0] ? EVENTOS[m.tipos[0]].cor : '#0b51ab';
@@ -59,18 +87,17 @@ function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | nul
                 <NavLink key={m.id} to={rotaModulo(m.id)} aria-label={m.nome} style={{ '--modulo': cor } as CSSProperties}
                   className={({ isActive }) => `modulo ${isActive || dentro(m.id) ? 'modulo-atual' : ''}`}>
                   <Icone size={22} aria-hidden className="shrink-0" />
-                  <span className="modulo-nome"><span><span className="md:hidden">{m.curto ?? m.nome}</span><span className="max-md:hidden">{m.nome}</span></span></span>
+                  <span className="modulo-nome"><span><span>{m.nome}</span></span></span>
                 </NavLink>
               );
             })}
           </nav>
         )}
-        <nav aria-label="Principal" className="ml-auto flex items-center gap-1 max-md:-mr-1.5 max-sm:gap-0">
+        <nav aria-label="Principal" className="ml-auto flex items-center gap-1 max-md:hidden">
           <NavLink to="/turmas" className={estilo}><UsersRound size={20} aria-hidden className="max-lg:hidden" /> Turmas</NavLink>
-          <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta
-            {usuario.pendentes > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">Pedidos de conta: </span>{usuario.pendentes}</span>}
-          </NavLink>
-          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 text-lapis max-sm:px-1.5 max-sm:text-[0.9375rem] underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(async () => { await api('POST', '/api/logout'); location.assign(import.meta.env.BASE_URL); })}>Sair</button>
+          <NavLink to="/avisos" className={estilo}><Bell size={20} aria-hidden className="max-lg:hidden" /> Avisos{numero('/avisos')}</NavLink>
+          <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta{numero('/conta')}</NavLink>
+          <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 text-lapis underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(sair)}>Sair</button>
         </nav>
       </div>
     </header>
@@ -83,6 +110,7 @@ const AVISOS_GOOGLE: Record<string, string> = {
   pendente: 'Pedido enviado. O dono deste servidor precisa aprovar a sua conta. Depois, é só entrar com o Google.',
   cheio: 'Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.',
   fechado: 'O cadastro não está aberto neste servidor.',
+  bloqueada: 'Esta conta está bloqueada. Fale com o dono deste servidor.',
 };
 
 /** Aviso trazido pela volta do Google. Sai do endereço para não reaparecer ao recarregar. */
@@ -102,6 +130,8 @@ export function AvisoGoogle() {
 export function BotaoGoogle({ convite }: { convite?: string | undefined }) {
   const { dados } = useDados<{ google: boolean }>('/api/publico/entrada');
   if (!dados?.google) return null;
+  // O Google recusa a entrada dentro de aplicativos que mostram páginas.
+  if (NO_APP) return <p className="mt-5 text-[0.9375rem] text-lapis">A entrada com o Google funciona só no navegador. No aplicativo, use o e-mail e a senha. Se a sua conta não tem senha, peça um link ao dono deste servidor.</p>;
   return (
     <>
       <div className="my-5 flex items-center gap-3 text-lapis"><span className="h-px flex-1 bg-linha" />ou<span className="h-px flex-1 bg-linha" /></div>
@@ -144,7 +174,7 @@ function Entrar({ pronto }: { pronto: (u: Usuario) => void }) {
         <p className="mb-5">As pessoas e os valores são inventados. Abra o que quiser: nada do que você mudar é salvo. O calendário está parado em {new Date().toLocaleDateString('pt-BR', { dateStyle: 'long' })}.</p>
         <p className="nota mb-5">E-mail: <strong>{CONTA_DEMO.email}</strong><br />Senha: <strong>{CONTA_DEMO.senha}</strong></p>
         <FormEntrar pronto={pronto} pedirCodigo={() => setTela('codigo')} conta={CONTA_DEMO} />
-        <p className="mt-6 text-center"><a className="link inline-flex min-h-11 items-center" href="/">Voltar ao site</a></p>
+        <p className="mt-6 text-center"><a className="link inline-flex min-h-11 items-center" href="/">{VOLTAR_DEMO}</a></p>
       </Entrada>
     );
   }
@@ -176,10 +206,10 @@ function FormCriar({ pronto }: { pronto: () => void }) {
   );
 }
 /** Nome, e-mail e senha de uma conta nova. */
-export function CamposConta() {
+export function CamposConta({ nome }: { nome?: string }) {
   return (
     <>
-      <Campo rotulo="Seu nome"><input className="campo" name="nome" autoComplete="name" maxLength={100} required /></Campo>
+      <Campo rotulo="Seu nome"><input className="campo" name="nome" autoComplete="name" maxLength={100} defaultValue={nome} required /></Campo>
       <Campo rotulo="E-mail"><input className="campo" name="email" type="email" autoComplete="username" maxLength={200} required /></Campo>
       <Campo rotulo="Crie uma senha" dica="Pelo menos 10 caracteres."><input className="campo" name="senha" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></Campo>
     </>
@@ -191,14 +221,15 @@ const PROJETO = 'https://github.com/gleicks/bora';
 export function Entrada({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh grid-rows-[auto_1fr] bg-papel lg:grid-cols-2 lg:grid-rows-1">
-      <div className="flex flex-col items-center justify-center gap-5 bg-balcao px-6 py-8 text-center max-lg:border-b max-lg:border-linha lg:gap-10 lg:p-12">
-        <Logo className="w-64 lg:w-full lg:max-w-lg" />
-        <p className="max-w-md text-lg leading-snug font-semibold text-balance lg:text-2xl">Os eventos da turma, com tudo combinado em um lugar só.</p>
+      <div className="flex flex-col items-center justify-center gap-5 bg-balcao px-6 py-8 text-center max-lg:border-b max-lg:border-linha max-sm:gap-3 max-sm:py-5 lg:gap-10 lg:p-12">
+        <Logo className="w-48 sm:w-64 lg:w-full lg:max-w-lg" />
+        <p className="max-w-md leading-snug sm:text-lg font-semibold text-balance lg:text-2xl">Os eventos da turma, com tudo combinado em um lugar só.</p>
       </div>
       <div className="flex flex-col">
-        <main className="mx-auto my-auto w-full max-w-md px-6 py-10">{children}</main>
+        <main className="mx-auto my-auto w-full max-w-md px-6 py-7 sm:py-10">{children}</main>
         <footer className="flex flex-col items-center gap-3 px-6 pb-5 text-sm text-lapis">
           <a className="botao botao-pequeno" href={PROJETO} target="_blank" rel="noreferrer"><GitHub /> Ver projeto no GitHub</a>
+          {NO_APP && !__DEMO__ && <a className="link inline-flex min-h-11 items-center" href={TROCAR_SERVIDOR}>Trocar de servidor</a>}
           <p>Versão {__VERSAO__}</p>
         </footer>
       </div>

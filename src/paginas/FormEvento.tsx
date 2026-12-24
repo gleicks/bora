@@ -2,7 +2,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { EventoGestao } from '../../server/eventos.ts';
-import { CAMPOS_CHURRASCO, FONTE_CHURRASCO, PADRAO_CHURRASCO } from '../../shared/churrasco.ts';
+import { CAMPOS_CHURRASCO, CAMPOS_PRECO, FONTE_CHURRASCO, PADRAO_CHURRASCO, type Precos } from '../../shared/churrasco.ts';
 import { termos } from '../../shared/jogos.ts';
 import { EVENTOS, IDS_EVENTOS, type TipoEvento } from '../../shared/modulos.ts';
 import { proximoAniversario } from '../../shared/sessoes.ts';
@@ -29,6 +29,9 @@ function Editar({ id }: { id: string }) {
   return e ? <Formulario tipo={e.modulo} e={e} /> : <Carregando erro={erro} tentar={recarregar} />;
 }
 
+/** Dia escolhido em uma enquete, no formato do campo de data. */
+export const dataDaEnquete = (busca: URLSearchParams) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.exec(busca.get('em') ?? '')?.[0] ?? null;
+
 const DICAS: Partial<Record<TipoEvento, string>> = { churrasco: 'Como Churrasco de domingo.', almoco: 'Como Almoço de Páscoa.', amigo: 'Como Amigo secreto da família.', vaquinha: 'O nome do presente, como Bicicleta da Ana.' };
 
 function Formulario({ tipo, e, turma }: { tipo: TipoEvento; e?: EventoGestao; turma?: DadosTurma }) {
@@ -45,6 +48,9 @@ function Formulario({ tipo, e, turma }: { tipo: TipoEvento; e?: EventoGestao; tu
   // Quem já tem a data cadastrada preenche o formulário sozinho.
   const niver = pessoa?.nascDia && pessoa.nascMes ? `${proximoAniversario(pessoa.nascDia, pessoa.nascMes).data}T${tipo === 'festa' ? '16:00' : '12:00'}` : '';
   const primeiro = pessoa?.nome.split(' ')[0];
+  // Nulo enquanto a pessoa não mexe no campo. Depois disso, trocar o aniversariante não apaga o que ela escreveu.
+  const [titulo, setTitulo] = useState<string | null>(e?.titulo ?? busca.get('titulo'));
+  const [em, setEm] = useState<string | null>(e ? paraCampo(e.em) : dataDaEnquete(busca));
   const d = e?.dados;
   const dinheiro = (v?: number) => (v ? valorCampo(v) : '');
 
@@ -61,7 +67,16 @@ function Formulario({ tipo, e, turma }: { tipo: TipoEvento; e?: EventoGestao; tu
       corpo[c] = v;
     }
     if (comItens) corpo.regraCrianca = t('regraCrianca');
-    if (tipo === 'churrasco') corpo.porPessoa = Object.fromEntries(CAMPOS_CHURRASCO.map((c) => [c.id, Number(t(c.id))]));
+    if (tipo === 'churrasco') {
+      corpo.porPessoa = Object.fromEntries(CAMPOS_CHURRASCO.map((c) => [c.id, Number(t(c.id))]));
+      const precos: Precos = {};
+      for (const c of CAMPOS_PRECO) {
+        const v = t(`preco-${c.id}`) ? centavos(t(`preco-${c.id}`)) : 0;
+        if (v === null) return avisar(`O preço de ${c.nome.toLowerCase()} não foi entendido. Use o formato 50,00.`, true);
+        if (v) precos[c.id] = v;
+      }
+      corpo.precos = precos;
+    }
     if (tipo === 'vaquinha') for (const c of ['pixTipo', 'pixChave', 'pixTitular', 'pixCidade']) corpo[c] = t(c);
     void executar(async () => {
       if (e) { await api('PUT', `/api/eventos/${e.id}`, corpo); await ir(`/eventos/${e.id}`); return; }
@@ -83,9 +98,9 @@ function Formulario({ tipo, e, turma }: { tipo: TipoEvento; e?: EventoGestao; tu
             </Campo>
           )}
           {!e && tipo === 'festa' && de !== '' && de === turma!.minhaPessoaId && <p className="nota nota-alerta">Quem organiza tem os links pessoais de todos, e por eles dá para descobrir quem reservou cada presente. Nesta tela as reservas ficam escondidas. Para ter surpresa garantida, peça a outra pessoa para criar a festa.</p>}
-          <Campo rotulo={tipo === 'vaquinha' ? 'Nome da vaquinha' : 'Nome do evento'} dica={DICAS[tipo]}><input key={de} className="campo" name="titulo" defaultValue={e?.titulo ?? (tipo === 'festa' && primeiro ? `Aniversário de ${primeiro}` : '')} maxLength={80} required /></Campo>
+          <Campo rotulo={tipo === 'vaquinha' ? 'Nome da vaquinha' : 'Nome do evento'} dica={DICAS[tipo]}><input className="campo" name="titulo" value={titulo ?? (tipo === 'festa' && primeiro ? `Aniversário de ${primeiro}` : '')} onChange={(ev) => setTitulo(ev.target.value)} maxLength={80} required /></Campo>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Campo rotulo={tipo === 'vaquinha' ? 'Quando o presente será entregue' : 'Data e hora'} dica="Horário de Brasília."><input key={niver} className="campo" type="datetime-local" name="em" defaultValue={e ? paraCampo(e.em) : niver} required /></Campo>
+            <Campo rotulo={tipo === 'vaquinha' ? 'Quando o presente será entregue' : 'Data e hora'} dica="Horário de Brasília."><input className="campo" type="datetime-local" name="em" value={em ?? niver} onChange={(ev) => setEm(ev.target.value)} required /></Campo>
             {tipo !== 'vaquinha' && <Campo rotulo="Responder até (opcional)" dica="Depois disso, só quem organiza muda as respostas."><input className="campo" type="datetime-local" name="responderAte" defaultValue={e?.responderAte ? paraCampo(e.responderAte) : ''} /></Campo>}
           </div>
           {tipo !== 'vaquinha' && <>
@@ -105,6 +120,13 @@ function Formulario({ tipo, e, turma }: { tipo: TipoEvento; e?: EventoGestao; tu
               <summary className="flex min-h-11 items-center font-semibold">Ajustar as quantidades por pessoa</summary>
               <p className="mb-3 text-lapis">Os valores vêm do <a className="link" href={FONTE_CHURRASCO.url} target="_blank" rel="noreferrer">{FONTE_CHURRASCO.nome}</a>. Mude conforme o costume da turma.</p>
               <div className="grid items-end gap-4 sm:grid-cols-2">{CAMPOS_CHURRASCO.map((c) => <Campo key={c.id} rotulo={`${c.nome} (${c.unidade})`}><input className="campo" type="number" name={c.id} min={0} max={20000} defaultValue={(d?.porPessoa ?? PADRAO_CHURRASCO)[c.id]} required /></Campo>)}</div>
+            </details>
+          )}
+          {tipo === 'churrasco' && (
+            <details open={Boolean(d?.precos)}>
+              <summary className="flex min-h-11 items-center font-semibold">Informar os preços (opcional)</summary>
+              <p className="mb-3 text-lapis">Com os preços, a lista de compras mostra quanto o churrasco deve custar por pessoa, antes de comprar.</p>
+              <div className="grid items-end gap-4 sm:grid-cols-2">{CAMPOS_PRECO.map((c) => <Campo key={c.id} rotulo={`${c.nome} (R$ por ${c.por})`}><input className="campo" name={`preco-${c.id}`} inputMode="decimal" defaultValue={dinheiro(d?.precos?.[c.id])} /></Campo>)}</div>
             </details>
           )}
           <Campo rotulo="Recado (opcional)"><textarea className="campo min-h-24" name="recado" defaultValue={e?.recado} maxLength={1000} /></Campo>

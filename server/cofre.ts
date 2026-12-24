@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { Banco } from './db.ts';
 
 /** Chave criada na primeira vez. Evita que o conteúdo apareça por acidente em uma consulta ou tela; não protege de quem tem o banco inteiro. */
-export async function chaveDe(db: Banco, nome: 'sorteio' | 'totp'): Promise<Buffer> {
+export async function chaveDe(db: Banco, nome: 'sorteio' | 'totp' | 'aparelho' | 'push'): Promise<Buffer> {
   await db.q('INSERT INTO segredos (nome, valor) VALUES ($1, $2) ON CONFLICT DO NOTHING', [nome, randomBytes(32).toString('base64')]);
   return Buffer.from((await db.q('SELECT valor FROM segredos WHERE nome = $1', [nome]))[0]!.valor, 'base64');
 }

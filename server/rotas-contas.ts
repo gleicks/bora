@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Modo } from './acesso.ts';
-import { abrirSessao, exigirDono, exigirLogin, gerarHash, lerSessao, novoToken } from './auth.ts';
+import { abrirSessao, derrubar, exigirDono, exigirLogin, exigirSenha, gerarHash, lerSessao, novoToken } from './auth.ts';
+import { avisarDono } from './avisos.ts';
 import type { Banco, Linha } from './db.ts';
 import { concluirEntrada } from './duas-etapas.ts';
 import { Aviso } from './erros.ts';
@@ -13,14 +14,15 @@ import { idUuid, nomeLimpo } from './rotas-turmas.ts';
 const MAX_PENDENTES = 50;
 const texto = (max: number, minLength = 1) => ({ type: 'string', minLength, maxLength: max });
 
+export async function exigirEspaco(db: Banco) {
+  const [n] = await db.q('SELECT count(*) AS n FROM usuarios WHERE NOT aprovado');
+  if (n!.n >= MAX_PENDENTES) throw new Aviso('Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.', 429);
+}
+
 /** Cadastro pela tela de entrada, aprovação pelo dono e entrada com o Google. */
 export async function rotasContas(app: FastifyInstance, { db, modo, seguro, google }: { db: Banco; modo: Modo; seguro: boolean; google: ConfigGoogle | null }) {
   const preParsing = exigirLogin(db);
   const exigirPrivado = () => { if (modo !== 'privado') throw new Aviso('O cadastro não está aberto neste servidor.', 403); };
-  const exigirEspaco = async () => {
-    const [n] = await db.q('SELECT count(*) AS n FROM usuarios WHERE NOT aprovado');
-    if (n!.n >= MAX_PENDENTES) throw new Aviso('Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.', 429);
-  };
 
   app.get('/api/publico/entrada', async () => ({ google: Boolean(google), cadastro: modo === 'privado' }));
 
@@ -36,8 +38,9 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
   }, async (req) => {
     exigirPrivado();
     const nome = nomeLimpo(req.body.nome);
-    await exigirEspaco();
-    await db.q('INSERT INTO usuarios (nome, email, senha_hash, aprovado) VALUES ($1, $2, $3, false) ON CONFLICT (email) DO NOTHING', [nome, req.body.email.trim().toLowerCase(), await gerarHash(req.body.senha)]);
+    await exigirEspaco(db);
+    const [u] = await db.q('INSERT INTO usuarios (nome, email, senha_hash, aprovado) VALUES ($1, $2, $3, false) ON CONFLICT (email) DO NOTHING RETURNING id', [nome, req.body.email.trim().toLowerCase(), await gerarHash(req.body.senha)]);
+    if (u) await avisarDono(db.q, u.id, nome);
     return { ok: true };
   });
 
@@ -53,6 +56,20 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
     return { ok: true };
   });
 
+  /** Fecha a entrada de uma conta sem apagar nada: turmas, eventos e pagamentos continuam. Os links pessoais seguem valendo, como os de quem não tem conta. */
+  app.post<{ Params: { id: string }; Body: { bloquear: boolean } }>('/api/contas/:id/bloqueio', {
+    preParsing, schema: { params: idUuid, body: { type: 'object', required: ['bloquear'], additionalProperties: false, properties: { bloquear: { type: 'boolean' } } } },
+  }, async (req) => {
+    exigirDono(req.usuario, modo);
+    if (req.params.id === req.usuario.id) throw new Aviso('Você não pode bloquear a sua própria conta.', 409);
+    await db.tx(async (q) => {
+      const r = await q('UPDATE usuarios SET bloqueado_em = CASE WHEN $2::boolean THEN coalesce(bloqueado_em, now()) END WHERE id = $1 AND aprovado AND NOT dono_servidor RETURNING 1', [req.params.id, req.body.bloquear]);
+      if (!r.length) throw new Aviso('Conta não encontrada.', 404);
+      if (req.body.bloquear) await derrubar(q, req.params.id);
+    });
+    return { ok: true };
+  });
+
   if (!google) return;
 
   // Google
@@ -60,11 +77,11 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
   const COOKIE = seguro ? '__Host-google' : 'google';
   interface Tentativa { estado: string; nonce: string; convite?: string; ligar?: string }
 
-  /** Guarda a tentativa neste navegador. O retorno só vale se vier do mesmo. */
+  /** Guarda a tentativa neste navegador e devolve o endereço do Google. O retorno só vale se vier do mesmo. */
   function partir(reply: FastifyReply, extra: Pick<Tentativa, 'convite' | 'ligar'>) {
     const t: Tentativa = { estado: novoToken(), nonce: novoToken(), ...extra };
     reply.setCookie(COOKIE, Buffer.from(JSON.stringify(t)).toString('base64url'), { path: '/', httpOnly: true, sameSite: 'lax', secure: seguro, maxAge: 600 });
-    return reply.redirect(enderecoGoogle(google!, t.estado, t.nonce));
+    return enderecoGoogle(google!, t.estado, t.nonce);
   }
   function retomar(req: FastifyRequest, estado = ''): Tentativa | null {
     try {
@@ -79,12 +96,21 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
   app.get<{ Querystring: { convite?: string } }>('/api/publico/google', {
     config: { rateLimit: { max: 30, timeWindow: '10 minutes' } },
     schema: { querystring: { type: 'object', properties: { convite: { type: 'string', pattern: '^[A-Za-z0-9_-]{24}$' } } } },
-  }, async (req, reply) => partir(reply, req.query.convite ? { convite: req.query.convite } : {}));
+  }, async (req, reply) => reply.redirect(partir(reply, req.query.convite ? { convite: req.query.convite } : {})));
 
-  /** Liga o Google a uma conta que já existe. Só com ela aberta: ter o mesmo e-mail não basta. */
-  app.get('/api/google/ligar', { preParsing }, async (req, reply) => partir(reply, { ligar: req.usuario.id }));
+  /**
+   * Liga o Google a uma conta que já existe. Só com ela aberta e com a senha: ter o mesmo e-mail não basta,
+   * e quem achasse um aparelho aberto deixaria a própria conta Google como porta de entrada.
+   */
+  app.post<{ Body: { senha: string } }>('/api/google/ligar', {
+    preParsing, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } },
+    schema: { body: { type: 'object', required: ['senha'], additionalProperties: false, properties: { senha: { type: 'string', maxLength: 200 } } } },
+  }, async (req, reply) => {
+    await exigirSenha(app, db, req.usuario.id, req.body.senha);
+    return { endereco: partir(reply, { ligar: req.usuario.id }) };
+  });
   app.delete('/api/google', { preParsing }, async (req) => {
-    const r = await db.q('UPDATE usuarios SET google_sub = NULL WHERE id = $1 AND senha_hash IS NOT NULL RETURNING id', [req.usuario.id]);
+    const r = await db.q('UPDATE usuarios SET google_sub = NULL, google_email = NULL WHERE id = $1 AND senha_hash IS NOT NULL RETURNING id', [req.usuario.id]);
     if (!r.length) throw new Aviso('Sua conta não tem senha. Sem o Google, você não conseguiria entrar.', 409);
     return { ok: true };
   });
@@ -110,7 +136,7 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
       if ((await lerSessao(db, req))?.id !== t.ligar) return avisar('falhou');
       const [outra] = await db.q('SELECT 1 FROM usuarios WHERE google_sub = $1 AND id <> $2', [g.sub, t.ligar]);
       if (outra) return avisar('outra');
-      await db.q('UPDATE usuarios SET google_sub = $2 WHERE id = $1', [t.ligar, g.sub]);
+      await db.q('UPDATE usuarios SET google_sub = $2, google_email = $3 WHERE id = $1', [t.ligar, g.sub, g.email]);
       return avisar('ligado');
     }
 
@@ -118,7 +144,8 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
     if (!u) {
       const [mesmoEmail] = await db.q('SELECT aprovado FROM usuarios WHERE email = $1', [g.email]);
       if (mesmoEmail?.aprovado) return avisar('ligar');
-    }
+    } else if (u.google_email !== g.email) await db.q('UPDATE usuarios SET google_email = $2 WHERE id = $1', [u.id, g.email]);
+    if (u?.bloqueado_em) return avisar('bloqueada');
     if (!u?.aprovado && t.convite) {
       // O convite vale como aprovação: quem administra uma turma já respondeu pela pessoa.
       try {
@@ -135,8 +162,9 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
     }
     if (!u) {
       if (modo !== 'privado') return avisar('fechado');
-      try { await exigirEspaco(); } catch { return avisar('cheio'); }
+      try { await exigirEspaco(db); } catch { return avisar('cheio'); }
       u = await gravar(db.q, g, false);
+      await avisarDono(db.q, u.id, u.nome);
     }
     if (!u.aprovado) return avisar('pendente');
     // O Google prova quem é a pessoa, mas não dispensa o código de quem o ligou.
@@ -147,8 +175,8 @@ export async function rotasContas(app: FastifyInstance, { db, modo, seguro, goog
   async function gravar(q: Banco['q'], g: { sub: string; email: string; nome: string }, aprovado: boolean) {
     const [antigo] = await q('UPDATE usuarios SET aprovado = $2 WHERE google_sub = $1 AND NOT aprovado RETURNING *', [g.sub, aprovado]);
     if (antigo) return antigo;
-    const [u] = await q(`INSERT INTO usuarios (nome, email, google_sub, aprovado) VALUES ($1, $2, $3, $4)
-      ON CONFLICT (email) DO UPDATE SET nome = excluded.nome, google_sub = excluded.google_sub, senha_hash = NULL, aprovado = excluded.aprovado WHERE NOT usuarios.aprovado RETURNING *`, [g.nome, g.email, g.sub, aprovado]);
+    const [u] = await q(`INSERT INTO usuarios (nome, email, google_sub, google_email, aprovado) VALUES ($1, $2, $3, $2, $4)
+      ON CONFLICT (email) DO UPDATE SET nome = excluded.nome, google_sub = excluded.google_sub, google_email = excluded.google_email, senha_hash = NULL, aprovado = excluded.aprovado WHERE NOT usuarios.aprovado RETURNING *`, [g.nome, g.email, g.sub, aprovado]);
     if (!u) throw new Aviso('Já existe uma conta com este e-mail.', 409);
     return u;
   }

@@ -43,17 +43,25 @@ export async function api<T = any>(metodo: string, url: string, corpo?: unknown)
 
 /** Busca dados ao abrir a tela e quando a aba volta a ficar visível. */
 export function useDados<T>(url: string) {
-  const [dados, setDados] = useState<T | null>(null);
+  const [dados, mostrar] = useState<T | null>(null);
   const [erro, setErro] = useState<ErroApi | null>(null);
   const atual = useRef(url);
   atual.current = url;
+  // Cada busca e cada mudança feita na tela ganham um número. O que está na tela só cede a algo mais novo.
+  const ordem = useRef({ ultimo: 0, naTela: 0 });
+  const setDados: typeof mostrar = useCallback((novos) => {
+    ordem.current.naTela = ++ordem.current.ultimo;
+    mostrar(novos);
+  }, []);
   const recarregar = useCallback(async () => {
-    // Uma resposta atrasada de outro endereço não pode ocupar a tela atual.
-    const vale = () => atual.current === url;
+    const vez = ++ordem.current.ultimo;
+    // Uma resposta atrasada, de outro endereço ou de antes de uma mudança, não pode ocupar a tela atual.
+    const vale = () => atual.current === url && vez > ordem.current.naTela;
     try {
       const novos = await api<T>('GET', url);
       if (!vale()) return;
-      setDados(novos);
+      ordem.current.naTela = vez;
+      mostrar(novos);
       setErro(null);
     } catch (e) {
       if (vale()) setErro(e as ErroApi);
@@ -66,7 +74,7 @@ export function useDados<T>(url: string) {
     const aoVoltar = () => { if (document.visibilityState === 'visible') void recarregar(); };
     document.addEventListener('visibilitychange', aoVoltar);
     return () => document.removeEventListener('visibilitychange', aoVoltar);
-  }, [recarregar]);
+  }, [recarregar, setDados]);
   return { dados, setDados, erro, recarregar };
 }
 
@@ -87,5 +95,7 @@ export async function prepararArquivo(arquivo: File): Promise<Blob> {
   c.fillStyle = '#fff';
   c.fillRect(0, 0, tela.width, tela.height);
   c.drawImage(imagem, 0, 0, tela.width, tela.height);
+  // Uma foto de celular aberta ocupa dezenas de megabytes.
+  imagem.close();
   return new Promise((ok, erro) => tela.toBlob((b) => (b ? ok(b) : erro(new Error('Não consegui preparar a foto. Tente outra.'))), 'image/jpeg', 0.85));
 }
