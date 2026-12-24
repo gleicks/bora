@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O que aparece na lista de widgets, antes de escolher. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/cartao"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="10dp">
+
+    <TextView android:id="@+id/quando" style="@style/Texto" android:ellipsize="end" android:maxLines="1" android:text="@string/exemplo_quando" android:textColor="@color/caneta" android:textSize="14sp" android:textStyle="bold" />
+    <TextView android:id="@+id/titulo" style="@style/Texto" android:ellipsize="end" android:lineSpacingMultiplier="1.05" android:maxLines="2" android:text="@string/exemplo_titulo" android:textSize="18sp" android:textStyle="bold" />
+    <TextView android:id="@+id/local" style="@style/Texto" android:ellipsize="end" android:maxLines="1" android:text="@string/exemplo_local" android:textColor="@color/lapis" android:textSize="14sp" />
+</LinearLayout>

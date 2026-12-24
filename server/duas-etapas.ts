@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Modo } from './acesso.ts';
-import { abrirSessao, confere, exigirDono, exigirLogin, novoToken, resumo, verConta } from './auth.ts';
+import { abrirSessao, contaAberta, exigirDono, exigirLogin, exigirSenha, novoToken, resumo, verConta } from './auth.ts';
 import { chaveDe, cifrar, decifrar } from './cofre.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso } from './erros.ts';
@@ -44,7 +44,7 @@ const conferencia = (usuarioId: string, codigo: string) => resumo(`${usuarioId}:
 async function trocarCodigos(q: Consulta, usuarioId: string): Promise<string[]> {
   const codigos = novosCodigos();
   await q('DELETE FROM codigos_reserva WHERE usuario_id = $1', [usuarioId]);
-  for (const c of codigos) await q('INSERT INTO codigos_reserva VALUES ($1, $2)', [usuarioId, conferencia(usuarioId, c)]);
+  await q('INSERT INTO codigos_reserva (usuario_id, codigo_hash) SELECT $1, * FROM unnest($2::text[])', [usuarioId, codigos.map((c) => conferencia(usuarioId, c))]);
   return codigos;
 }
 
@@ -118,22 +118,21 @@ export async function rotasDuasEtapas(app: FastifyInstance, { db, modo, modulos,
     });
     reply.clearCookie(COOKIE, { path: '/', secure: seguro });
     await abrirSessao(db, reply, seguro, u.id);
-    const [n] = modo === 'privado' && u.dono_servidor ? await db.q('SELECT count(*) AS n FROM usuarios WHERE NOT aprovado') : [];
-    return { ...verConta(u, modo, modulos), pendentes: (n?.n ?? 0) as number };
+    return contaAberta(db, u, modo, modulos);
   });
 
   /** Cria o segredo. Nada muda na entrada até a pessoa provar, com um código, que o aplicativo ficou certo. */
   app.post<{ Body: { senha?: string } }>('/api/duas-etapas/iniciar', {
     preParsing, config, schema: { body: { type: 'object', additionalProperties: false, properties: { senha: { type: 'string', maxLength: 200 } } } },
   }, async (req) => {
-    const [u] = await db.q('SELECT id, email, senha_hash, totp_ativo_em FROM usuarios WHERE id = $1', [req.usuario.id]);
-    if (u!.totp_ativo_em) throw new Aviso('A verificação em duas etapas já está ligada.', 409);
-    if (u!.senha_hash && !(await confere(req.body.senha ?? '', u!.senha_hash))) throw new Aviso('A senha não confere.');
+    const u = req.usuario;
+    if (u.duas_etapas) throw new Aviso('A verificação em duas etapas já está ligada.', 409);
+    await exigirSenha(app, db, u.id, req.body.senha ?? '');
     const segredo = randomBytes(20);
-    const r = await db.q('UPDATE usuarios SET totp_segredo = $2, totp_passo = 0 WHERE id = $1 AND totp_ativo_em IS NULL RETURNING 1', [u!.id, cifrar(chave, u!.id, segredo.toString('base64'))]);
+    const r = await db.q('UPDATE usuarios SET totp_segredo = $2, totp_passo = 0 WHERE id = $1 AND totp_ativo_em IS NULL RETURNING 1', [u.id, cifrar(chave, u.id, segredo.toString('base64'))]);
     if (!r.length) throw new Aviso('A verificação em duas etapas já está ligada.', 409);
     const texto = base32(segredo);
-    return { segredo: texto, endereco: `otpauth://totp/BORA:${encodeURIComponent(u!.email)}?secret=${texto}&issuer=BORA&algorithm=SHA1&digits=6&period=${PASSO}` };
+    return { segredo: texto, endereco: `otpauth://totp/BORA:${encodeURIComponent(u.email)}?secret=${texto}&issuer=BORA&algorithm=SHA1&digits=6&period=${PASSO}` };
   });
 
   app.post<ComCodigo>('/api/duas-etapas/ativar', { preParsing, config, schema: corpoCodigo }, (req) => db.tx(async (q) => {

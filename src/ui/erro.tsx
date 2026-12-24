@@ -51,6 +51,9 @@ export function NaoEncontrada({ mensagem = 'Confira se o link foi copiado inteir
   );
 }
 
+/** Um link pessoal ou geral que não abre mais mostra a mesma página em todos os módulos. */
+export const linkInvalido = (erro: ErroApi | null) => (erro?.status === 404 || erro?.status === 400 ? new ErroApi('Este link não vale mais ou foi copiado pela metade. Peça outro ao organizador.', 404) : erro);
+
 /** O que aparece no lugar da tela quando ela não abre. */
 export function TelaErro({ erro, tentar, componentes }: { erro: Error; tentar?: (() => void) | undefined; componentes?: string | undefined }) {
   if (erro instanceof ErroApi && erro.status === 404) return <NaoEncontrada mensagem={erro.message} />;

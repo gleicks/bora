@@ -4,17 +4,28 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { BolaoCompleto } from '../../server/boloes.ts';
 import { LISTA_LOTERIAS, LOTERIAS, precoJogo, type LoteriaId } from '../../shared/loterias.ts';
 import { api, useDados } from '../api.ts';
-import { centavos, doCampo, paraCampo, plural, reais, valorCampo } from '../formato.ts';
+import { centavos, diaDe, doCampo, paraCampo, plural, reais, valorCampo } from '../formato.ts';
 import { Campo, CamposPix, Carregando, Papel, useAcao, useAviso } from '../ui/base.tsx';
+import { camposDoProximo, type ProximoConcurso } from '../ui/bolao.tsx';
 import { Trevo } from '../ui/marca.tsx';
 import type { DadosTurma } from './Turma.tsx';
 
-/** Sorteio especial em destaque. Some da tela quando a data passa. */
-const ESPECIAL = {
-  nome: 'Mega da Virada 2026', loteria: 'megasena' as LoteriaId, concurso: '3100',
-  sorteio: '2027-01-01T11:00', pagar: '2026-12-30T20:00',
-  aviso: 'As apostas individuais vão até 31/12/2026 às 22h. O prazo sugerido deixa um dia para registrar os jogos.',
-};
+interface Sugestao { titulo: string; loteria: LoteriaId; concurso: string; sorteio: string; pagar: string }
+/** A Mega da Virada ganha destaque quando é o próximo concurso da Mega-Sena. */
+function Especial({ usar }: { usar: (s: Sugestao) => void }) {
+  const { dados } = useDados<{ proximo: ProximoConcurso | null }>('/api/loterias/megasena/proximo');
+  const p = dados?.proximo;
+  if (!p?.especial) return null;
+  const titulo = p.especial;
+  const { cor, corTexto } = LOTERIAS.megasena;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-4 rounded-2xl p-4 sm:px-6" style={{ background: cor, color: corTexto }}>
+      <Trevo loteria="megasena" tamanho={48} fundo={cor} />
+      <div className="min-w-52 flex-1"><p className="text-lg font-bold">{titulo}</p><p>Concurso {p.concurso}, com sorteio em {diaDe(p.data)}. O prazo sugerido para pagar deixa um dia para registrar os jogos.</p></div>
+      <button type="button" className="botao botao-faixa-cheio" onClick={() => usar({ titulo, loteria: 'megasena', ...camposDoProximo(p), pagar: paraCampo(new Date(+new Date(`${p.data}T20:00:00-03:00`) - 2 * 86_400_000)) })}>Usar estes dados</button>
+    </div>
+  );
+}
 
 export function FormBolao() {
   const { id, turmaId } = useParams();
@@ -44,14 +55,12 @@ function Formulario({ b, turma }: { b?: BolaoCompleto; turma?: DadosTurma }) {
   const l = LOTERIAS[f.loteria];
   // Depois do sorteio, só nome, prazo, valores e recado ainda podem mudar.
   const sorteou = Boolean(b) && +new Date(b!.sorteioEm) <= Date.now();
-  const mostrarEspecial = !b && Date.now() < +new Date(doCampo(ESPECIAL.sorteio));
 
   function buscarProximo() {
     void executar(async () => {
-      const { proximo } = await api<{ proximo: { concurso: number; data: string } | null }>('GET', `/api/loterias/${f.loteria}/proximo`);
+      const { proximo } = await api<{ proximo: ProximoConcurso | null }>('GET', `/api/loterias/${f.loteria}/proximo`);
       if (!proximo) return avisar('As fontes de resultado não responderam. Preencha o concurso e a data à mão.', true);
-      const domingo = new Date(`${proximo.data}T12:00:00-03:00`).getUTCDay() === 0;
-      mudar({ concurso: String(proximo.concurso), sorteio: `${proximo.data}T${domingo ? '11:00' : '21:00'}` });
+      mudar({ ...camposDoProximo(proximo), titulo: f.titulo || (proximo.especial ?? '') });
       avisar('Concurso e data preenchidos. Confira o horário do sorteio.');
     });
   }
@@ -82,13 +91,7 @@ function Formulario({ b, turma }: { b?: BolaoCompleto; turma?: DadosTurma }) {
     <main className="mx-auto max-w-2xl px-4 py-4">
       <Link to={b ? `/boloes/${b.id}` : `/turmas/${turma!.id}`} className="mb-3 inline-flex min-h-11 items-center gap-2 font-semibold text-lapis hover:text-tinta"><ArrowLeft size={20} aria-hidden /> {b ? b.titulo : turma!.nome}</Link>
       <h1 className="mb-5 text-3xl">{b ? 'Editar bolão' : 'Novo bolão'}</h1>
-      {mostrarEspecial && (
-        <div className="mb-4 flex flex-wrap items-center gap-4 rounded-2xl p-4 sm:px-6" style={{ background: LOTERIAS[ESPECIAL.loteria].cor, color: '#fff' }}>
-          <Trevo loteria={ESPECIAL.loteria} tamanho={48} fundo={LOTERIAS[ESPECIAL.loteria].cor} />
-          <div className="min-w-52 flex-1"><p className="text-lg font-bold">{ESPECIAL.nome}</p><p>{ESPECIAL.aviso}</p></div>
-          <button type="button" className="botao botao-faixa-cheio" onClick={() => mudar({ titulo: ESPECIAL.nome, loteria: ESPECIAL.loteria, concurso: ESPECIAL.concurso, sorteio: ESPECIAL.sorteio, pagar: ESPECIAL.pagar })}>Usar estes dados</button>
-        </div>
-      )}
+      {!b && <Especial usar={mudar} />}
       <Papel>
         <form onSubmit={enviar} className="space-y-5">
           <Campo rotulo="Nome do bolão"><input className="campo" value={f.titulo} onChange={(e) => mudar({ titulo: e.target.value })} maxLength={80} required /></Campo>

@@ -1,15 +1,16 @@
-import { ArrowLeft, Plus, UserPlus } from 'lucide-react';
+import { ArrowLeft, CalendarSearch, Plus, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { ResumoEvento } from '../../server/eventos.ts';
 import { api, useDados } from '../api.ts';
 import { RAIZ } from '../links.ts';
-import { diaHora, plural, telefone } from '../formato.ts';
+import { diaCurto, diaHora, plural, telefone } from '../formato.ts';
 import { Abas, Campo, CamposPix, Carregando, Dialogo, LinkPronto, Papel, useAcao, useConfirmar, type DadosPix } from '../ui/base.tsx';
 import { deBolao, deEvento, porData, quadroDe, TabelaCampanhas, TabelaMarcados, type CampanhaResumo } from '../ui/listas.tsx';
-import { NomeLinha, Quadro, Tabela } from '../ui/tabela.tsx';
+import { NomeLinha, Passo, Quadro, Tabela } from '../ui/tabela.tsx';
 import { useUsuario } from './Area.tsx';
 import type { Resumo } from './Boloes.tsx';
+import { CompartilharEnquete, NovaEnquete } from './Enquete.tsx';
 
 /** Contato e observação só chegam para quem administra. */
 interface Pessoa { id: string; nome: string; papel: 'admin' | 'membro'; ativo: boolean; temConta: boolean; telefone?: string; email?: string; observacao?: string; peloLink?: boolean; boloes?: number; eventos?: number; nascDia: number | null; nascMes: number | null; nascAno: number | null }
@@ -17,6 +18,8 @@ export interface DadosTurma {
   id: string; nome: string; descricao: string; admin: boolean; criador: boolean; minhaPessoaId: string; temPix: boolean; pix: DadosPix | null;
   /** Quem entrou em um evento pelo link e quer fazer parte da turma. Só para quem administra. */
   pedidos: { pessoaId: string; nome: string; telefone: string; conta: string; email: string }[];
+  /** Enquetes de data abertas e as encerradas há menos de 30 dias. */
+  enquetes: { token: string; titulo: string; encerrada: boolean; escolhida: string | null; votos: number; votei: boolean }[];
   pessoas: Pessoa[]; boloes: Resumo[]; eventos: ResumoEvento[]; campanhas: CampanhaResumo[]; convites: { id: string; convidadoPor: string; expiraEm: string; para: string | null }[];
 }
 type Aba = 'eventos' | 'pessoas' | 'dados';
@@ -31,6 +34,7 @@ export function Turma() {
   const [incluindo, setIncluindo] = useState(false);
   const [meuNiver, setMeuNiver] = useState(false);
   const [convite, setConvite] = useState<{ token: string; para?: string } | null>(null);
+  const [enquete, setEnquete] = useState<{ token: string; titulo: string } | 'nova' | null>(null);
   const confirmar = useConfirmar();
   const { ocupado, executar } = useAcao();
   if (!g) return <Carregando erro={erro} tentar={recarregar} />;
@@ -50,7 +54,12 @@ export function Turma() {
     await recarregar();
   });
   const responder = (pessoaId: string, aceitar: boolean, sucesso: string) => void executar(async () => { await api('POST', `/api/pessoas/${pessoaId}/pedido`, { aceitar }); await recarregar(); }, sucesso);
-  const novo = <Link to={`/turmas/${g.id}/novo`} className="botao botao-principal"><Plus size={18} aria-hidden /> Bora marcar</Link>;
+  const novo = (
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="botao" onClick={() => setEnquete('nova')}><CalendarSearch size={18} aria-hidden /> Enquete de data</button>
+      <Link to={`/turmas/${g.id}/novo`} className="botao botao-principal"><Plus size={18} aria-hidden /> Bora marcar</Link>
+    </div>
+  );
   return (
     <>
       <main className="mx-auto max-w-6xl space-y-5 px-4 pt-3 pb-8">
@@ -86,6 +95,19 @@ export function Turma() {
           ...(g.admin ? [{ id: 'dados' as const, nome: 'Dados e Pix' }] : []),
         ]} />
 
+        {atual === 'eventos' && g.enquetes.length > 0 && (
+          <Papel>
+            <h2 className="mb-1 text-xl">Enquetes de data</h2>
+            <ul className="divide-y divide-linha">
+              {g.enquetes.map((x) => (
+                <li key={x.token}><Link to={`/q/${x.token}`} state={{ app: true }} className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+                  <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-semibold group-hover:text-caneta">{x.titulo}</span><span className="block text-lapis">{plural(x.votos, 'pessoa votou', 'pessoas votaram')}</span></span>
+                  <Passo texto={x.escolhida ? `Vai ser ${diaCurto(x.escolhida)}` : x.encerrada ? 'Encerrada' : x.votei ? 'Você votou' : 'Vote nas datas'} urgente={!x.encerrada && !x.votei} />
+                </Link></li>
+              ))}
+            </ul>
+          </Papel>
+        )}
         {atual === 'eventos' && (quantos
           ? (
             <div className="space-y-8">
@@ -142,6 +164,8 @@ export function Turma() {
       {incluindo && <IncluirPessoas turmaId={g.id} aoFechar={() => setIncluindo(false)} pronto={recarregar} />}
       {meuNiver && <Dialogo titulo="Seu aniversário" aoFechar={() => setMeuNiver(false)}><FormAniversario p={g.pessoas.find((p) => p.id === g.minhaPessoaId)!} pronto={async () => { await recarregar(); setMeuNiver(false); }} /></Dialogo>}
       {editando && <EditarPessoa comNiver={usuario.modulos.includes('aniversario')} g={g} p={editando} aoFechar={() => setEditando(null)} pronto={recarregar} convidar={() => convidar(editando)} />}
+      {enquete === 'nova' && <NovaEnquete turmaId={g.id} aoFechar={() => setEnquete(null)} pronto={(e) => { setAba('eventos'); setEnquete(e); void recarregar(); }} />}
+      {enquete && enquete !== 'nova' && <CompartilharEnquete {...enquete} aoFechar={() => setEnquete(null)} />}
       {convite && <LinkPronto titulo={convite.para ? `Convite para ${convite.para}` : 'Convite da turma'} aoFechar={() => setConvite(null)}
         texto={convite.para ? 'Vale uma vez, por 7 dias. Envie só para esta pessoa.' : 'Vale por 7 dias. Quem tiver o link pode entrar na turma.'}
         link={`${RAIZ}/convite/${convite.token}`} mensagem={`Bora? Entre na turma ${g.nome}:`} />}

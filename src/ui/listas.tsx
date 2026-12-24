@@ -20,8 +20,10 @@ export interface Marcado {
 export function deEvento(e: ResumoEvento): Marcado {
   const Icone = e.jogo ? ICONES_JOGOS[e.jogo] : ICONES[e.modulo];
   const passo = passoEvento(e);
-  const gerir = e.campanhaId ? `/campanhas/${e.campanhaId}` : `/eventos/${e.id}`;
-  const minha = e.meuToken && `/${e.campanhaId ? 'm' : 'v'}/${e.meuToken}`;
+  // O jogo abre no grupo, que reúne as datas. Quando há dinheiro a acertar, abre direto na data.
+  const noGrupo = e.campanhaId && !e.devo && !e.emAnalise;
+  const gerir = noGrupo ? `/campanhas/${e.campanhaId}` : `/eventos/${e.id}`;
+  const minha = noGrupo ? e.meuToken && `/m/${e.meuToken}` : e.tokenNaData && `/v/${e.tokenNaData}`;
   return {
     id: e.id, titulo: e.titulo, abaixo: e.local, em: e.em, icone: <IconeLinha cor={EVENTOS[e.modulo].cor}><Icone size={20} aria-hidden /></IconeLinha>,
     para: e.gere && !(passo.pessoal && minha) ? gerir : minha || `/e/${e.token}`, state: { app: true, ...(e.gere ? { gerir } : {}) },

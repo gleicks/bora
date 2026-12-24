@@ -21,4 +21,17 @@
     <string name="sem_aplicativo">Nenhum aplicativo deste celular abre este link.</string>
     <string name="enviar_arquivo">Escolher arquivo</string>
     <string name="baixando">Baixando. O arquivo aparece nas notificações.</string>
+    <string name="recebido">Comprovante recebido. Escolha o pagamento e toque em Enviar comprovante.</string>
+    <string name="descartar">Descartar</string>
+    <string name="canal_avisos">Avisos</string>
+    <string name="avisos_ligados">Avisos ligados neste celular.</string>
+    <string name="avisos_desligados">Os avisos continuam desligados neste celular.</string>
+    <string name="proximo_evento">Próximo evento</string>
+    <string name="proximo_descricao">O que vem primeiro na sua agenda do BORA.</string>
+    <string name="proximo_na_mao">Segure o dedo na tela inicial, toque em Widgets e escolha o BORA.</string>
+    <string name="proximo_sem_conta">Entre na sua conta do BORA</string>
+    <string name="proximo_nada">Nada marcado por enquanto</string>
+    <string name="exemplo_quando">Sáb, 26/12, 20:00</string>
+    <string name="exemplo_titulo">Churrasco da turma</string>
+    <string name="exemplo_local">Chácara do Bruno</string>
 </resources>

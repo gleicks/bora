@@ -83,7 +83,8 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
   }
   const vai = { resposta: 'vou' };
 
-  const churrasco = await marcar({ modulo: 'churrasco', titulo: 'Churrasco da virada', em: emDias(5, 12), local: 'Chácara do Bruno', recado: 'Tem piscina. Leve toalha.' });
+  const precos = { carne: 5500, semCarne: 4000, cerveja: 420, refrigerante: 450, agua: 200, gelo: 500, carvao: 1000 };
+  const churrasco = await marcar({ modulo: 'churrasco', titulo: 'Churrasco da virada', em: emDias(5, 12), local: 'Chácara do Bruno', recado: 'Tem piscina. Leve toalha.', precos });
   await churrasco.falar('Ana', '/presenca', { ...vai, adultos: 1, criancas: 2, semAlcool: 1 });
   await churrasco.falar('Bruno', '/presenca', vai);
   await churrasco.falar('Carla', '/presenca', { ...vai, semCarne: 1 });
@@ -93,11 +94,14 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
   let e = await api('POST', `/api/eventos/${churrasco.id}/itens`, { itens: [{ nome: 'Carvão', quantidade: '5 kg' }, { nome: 'Gelo', quantidade: '3 sacos' }, { nome: 'Pão de alho' }, { nome: 'Caixa de som' }] });
   await churrasco.falar('Bruno', `/itens/${e.itens[0].id}`, { assumir: true });
   await churrasco.falar('Diego', `/itens/${e.itens[3].id}`, { assumir: true });
-  await churrasco.falar('Bruno', '/despesas', { descricao: 'Carvão', valor: 6490 });
+  e = await churrasco.falar('Bruno', '/despesas', { descricao: 'Carvão', valor: 6490 });
+  await churrasco.falar('Bruno', `/despesas/${e.despesas[0].id}/nota`, IMAGEM, 'image/png');
 
   const almoco = await marcar({ modulo: 'almoco', titulo: 'Almoço de confraternização', em: emDias(3, 13), local: 'Casa da Carla' });
   for (const n of ['Marina', 'Ana', 'Carla', 'Elisa', 'Fábio']) await almoco.falar(n, '/presenca', n === 'Fábio' ? { ...vai, criancas: 1 } : vai);
-  await api('POST', `/api/eventos/${almoco.id}/itens`, { itens: [{ nome: 'Lasanha', categoria: 'prato' }, { nome: 'Salada verde', categoria: 'acompanhamento' }, { nome: 'Pudim', categoria: 'sobremesa' }] });
+  e = await api('POST', `/api/eventos/${almoco.id}/itens`, { itens: [{ nome: 'Lasanha', categoria: 'prato', contem: ['gluten', 'leite'] }, { nome: 'Salada verde', categoria: 'acompanhamento', contem: [] }, { nome: 'Pudim', categoria: 'sobremesa', contem: ['leite', 'ovo'] }] });
+  for (const [nome, prato] of [['Carla', 'Lasanha'], ['Ana', 'Salada verde'], ['Elisa', 'Pudim']] as const) await almoco.falar(nome, `/itens/${e.itens.find((i: any) => i.nome === prato).id}`, { assumir: true });
+  await api('PUT', `/api/eventos/${almoco.id}/anfitriao`, { pessoaId: id('Carla') });
   await almoco.falar('Ana', '/restricao', { restricao: 'Alergia a camarão', consentimento: true });
   await almoco.falar('Carla', '/despesas', { descricao: 'Ingredientes da lasanha', valor: 18000 });
   await almoco.falar('Elisa', '/despesas', { descricao: 'Bebidas', valor: 9000 });
@@ -112,7 +116,7 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
   for (const n of ['Marina', 'Ana', 'Bruno', 'Carla', 'Diego', 'Gabi']) await amigo.falar(n, '/presenca', vai);
   await amigo.falar('Ana', '/desejos', { desejos: 'Livros de receita ou uma planta fácil de cuidar.' });
   await amigo.falar('Bruno', '/desejos', { desejos: 'Café em grãos.' });
-  await api('POST', `/api/eventos/${amigo.id}/restricoes`, { deId: amigo.de('Ana').id, paraId: amigo.de('Bruno').id, ambos: true });
+  await api('POST', `/api/eventos/${amigo.id}/restricoes`, { grupo: [amigo.de('Ana').id, amigo.de('Bruno').id] });
   await api('POST', `/api/eventos/${amigo.id}/sorteio`);
 
   for (const [nome, dias] of [['Elisa', 9], ['Marina', 21], ['Diego', 25]] as const) {
@@ -121,8 +125,10 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
   }
   const festa = await marcar({ modulo: 'festa', titulo: 'Aniversário da Elisa', em: emDias(9, 18), local: 'Salão do prédio', homenageadoId: id('Elisa') });
   e = await festa.falar('Elisa', '/presentes', { nome: 'Vaso de cerâmica' });
-  await festa.falar('Elisa', '/presentes', { nome: 'Jogo de tabuleiro para quatro pessoas' });
-  await festa.falar('Ana', `/presentes/${e.presentes[0].id}`, { reservar: true });
+  e = await festa.falar('Elisa', '/presentes', { nome: 'Jogo de tabuleiro para quatro pessoas' });
+  const presente = (nome: string) => `/presentes/${e.presentes.find((p: any) => p.nome.startsWith(nome)).id}`;
+  await festa.falar('Ana', presente('Vaso'), { reservar: true });
+  await festa.falar('Bruno', presente('Jogo'), { reservar: true, dividir: true });
   await festa.falar('Ana', '/presenca', vai);
   await api('POST', `/api/eventos/${festa.id}/itens`, { itens: [{ nome: 'Bolo' }, { nome: 'Salgadinhos', quantidade: '100' }] });
 
@@ -132,6 +138,9 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
     await vaquinha.falar(nome, `/pagamentos/${devo[0].id}/comprovante`, IMAGEM, 'image/png');
     if (nome !== 'Carla') await api('POST', `/api/pagamentos/${devo[0].id}`, { acao: 'confirmar' });
   }
+  await api('POST', `/api/eventos/${vaquinha.id}/despesas`, { descricao: 'Capacete', valor: 12000 });
+  for (const [nome, texto] of [['Ana', 'Que venham muitos passeios! Feliz aniversário, Elisa.'], ['Bruno', 'Parabéns! Agora não tem desculpa para faltar no pedal de domingo.'], ['Carla', 'Um beijo grande, e use o capacete.']] as const) await api('PUT', `/api/publico/convidado/${vaquinha.de(nome).token}/cartao`, { texto }, undefined, '');
+  const { cartao } = await api('POST', `/api/eventos/${vaquinha.id}/cartao`);
 
   const { id: campanha } = await api('POST', `/api/turmas/${turma}/campanhas`, {
     nome: 'A Mina Perdida', jogo: 'rpg', sistema: 'D&D', mestreId: id('Gabi'), local: 'Casa da Gabi', inicio: emDias(3, 19), frequencia: 'quinzenal', minimo: 3, jogadorIds: ['Marina', 'Bruno', 'Diego', 'Heitor'].map(id),
@@ -146,15 +155,36 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
   await api('POST', `/api/publico/jogador/${jogador('Gabi').token}/sessoes/${passada}/resumo`, { resumo: 'O grupo encontrou a entrada da mina e fez um acordo com os goblins da ponte.' });
 
   const marcarJogo = async (corpo: object, quem: string[], vao: string[]) => {
-    const { id: grupo } = await api('POST', `/api/turmas/${turma}/campanhas`, { ...corpo, jogadorIds: quem.map(id) });
+    const { id: grupo }: { id: string } = await api('POST', `/api/turmas/${turma}/campanhas`, { ...corpo, jogadorIds: quem.map(id) });
     const g = await api('GET', `/api/campanhas/${grupo}`);
     const de = (nome: string) => g.jogadores.find((j: any) => j.nome.startsWith(nome));
     for (const nome of vao) await api('POST', `/api/publico/jogador/${de(nome).token}/sessoes/${g.sessoes[0].id}/presenca`, vai);
-    return de;
+    return { grupo, de };
   };
-  const futsal = await marcarJogo({ nome: 'Futsal do bairro', jogo: 'futsal', mestreId: id('Bruno'), local: 'Quadra da escola', inicio: emDias(2, 20), frequencia: 'semanal', minimo: 6 }, ['Marina', 'Ana', 'Diego', 'Fábio', 'Heitor', 'Gabi'], ['Bruno', 'Ana', 'Diego', 'Fábio']);
+  const { grupo: bairro, de: futsal } = await marcarJogo({ nome: 'Futsal do bairro', jogo: 'futsal', mestreId: id('Bruno'), local: 'Quadra da escola', inicio: emDias(2, 20), frequencia: 'semanal', minimo: 6, maximo: 10 }, ['Marina', 'Ana', 'Diego', 'Fábio', 'Heitor', 'Gabi'], ['Bruno', 'Ana', 'Diego', 'Fábio']);
   for (const [nome, personagem] of [['Bruno', 'Goleiro'], ['Ana', 'Ala'], ['Diego', 'Fixo']] as const) await api('POST', `/api/publico/jogador/${futsal(nome).token}/personagem`, { personagem });
-  await marcarJogo({ nome: 'Noite de Catan', jogo: 'tabuleiro', sistema: 'Catan', mestreId: id('Marina'), local: 'Casa da Marina', inicio: emDias(8, 19), frequencia: 'mensal', minimo: 3 }, ['Carla', 'Elisa', 'Heitor'], ['Marina', 'Carla']);
+  // Uma partida que já aconteceu, com times, placar e a quadra dividida.
+  k = await api('POST', `/api/campanhas/${bairro}/sessoes`, { em: emDias(1, 20) });
+  const partida: string = k.sessoes[0].id;
+  for (const nome of ['Bruno', 'Ana', 'Diego', 'Fábio', 'Marina', 'Gabi']) await api('POST', `/api/publico/jogador/${futsal(nome).token}/sessoes/${partida}/presenca`, vai);
+  await api('POST', `/api/eventos/${partida}/times`, { quantos: 2 });
+  await api('PUT', `/api/eventos/${partida}/placar`, { pontos: [5, 3] });
+  e = await api('GET', `/api/eventos/${partida}`);
+  const naPartida = (nome: string) => e.convidados.find((c: any) => c.nome.startsWith(nome));
+  await api('POST', `/api/publico/convidado/${naPartida('Bruno').token}/pix`, { pixTipo: 'email', pixChave: 'bruno@bora.local', pixTitular: 'Bruno de Exemplo', pixCidade: 'Cambé' }, undefined, '');
+  await api('POST', `/api/eventos/${partida}/despesas`, { convidadoId: naPartida('Bruno').id, descricao: 'Aluguel da quadra', valor: 12000 });
+  await api('POST', `/api/eventos/${partida}/contas`, { fechar: true });
+  await db.q('UPDATE eventos SET em = $2 WHERE id = $1', [partida, emDias(-5, 20)]);
+  // Mesa para quatro: quem confirmou depois espera na fila.
+  await marcarJogo({ nome: 'Noite de Catan', jogo: 'tabuleiro', sistema: 'Catan', mestreId: id('Marina'), local: 'Casa da Marina', inicio: emDias(8, 19), frequencia: 'mensal', minimo: 3, maximo: 4 }, ['Ana', 'Carla', 'Elisa', 'Heitor'], ['Marina', 'Carla', 'Elisa', 'Ana', 'Heitor']);
+
+  const enquete = await api('POST', `/api/turmas/${turma}/enquetes`, { titulo: 'Churrasco de fevereiro', datas: [emDias(38, 12), emDias(39, 12), emDias(45, 12)] }, undefined, cookieAmiga);
+  const naEnquete = `/api/publico/enquete/${enquete.token}`;
+  const { datas: dias } = await api('GET', naEnquete);
+  const votar = (nome: string | null, votos: string[], conta = '') => api('POST', `${naEnquete}/votos`, { ...(nome ? { nome } : {}), votos: votos.map((voto, i) => ({ data: dias[i].id, voto })) }, undefined, conta);
+  await votar(null, ['sim', 'sim', 'talvez'], cookieAmiga);
+  await votar('Bruno Teles', ['nao', 'sim', 'sim']);
+  await votar('Carla Nunes', ['talvez', 'sim', 'nao']);
 
   // Um pedido de conta feito pela tela de entrada, para o dono responder em Conta.
   await api('POST', '/api/publico/conta', { nome: 'Igor Paiva', email: 'igor@bora.local', senha: 'demonstracao' }, undefined, '');
@@ -174,7 +204,8 @@ export async function semear(opcoes: Pick<Opcoes, 'google' | 'buscar'> = {}) {
       convite: `/convite/${aberto.token}`, turma: `/b/${b.token}`, deFora: deFora[0]!, amigo: `/p/${b.participacoes.find((p: any) => p.nome === 'Fábio Lins').token}`,
       churrasco: `/v/${churrasco.de('Fábio').token}`, almoco: `/v/${almoco.de('Ana').token}`, amigoSecreto: `/v/${amigo.de('Ana').token}`,
       aniversariante: `/v/${festa.de('Elisa').token}`, vaquinha: `/v/${vaquinha.de('Diego').token}`,
-      rpg: `/m/${jogador('Heitor').token}`, futsal: `/m/${futsal('Heitor').token}`,
+      rpg: `/m/${jogador('Heitor').token}`, futsal: `/m/${futsal('Heitor').token}`, partida: `/v/${naPartida('Diego').token}`,
+      enquete: `/q/${enquete.token}`, cartao: `/c/${cartao.token}`,
     },
   };
 }

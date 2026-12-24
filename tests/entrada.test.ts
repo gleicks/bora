@@ -28,10 +28,11 @@ async function ok(...a: Parameters<typeof chamar>): Promise<any> {
 const conta = (nome: string) => ({ nome, email: `${nome.toLowerCase()}@exemplo.com`, senha: 'senha-bem-grande' });
 const achar = async (nome: string) => (await ok(dono, 'GET', '/api/contas')).find((c: any) => c.email === `${nome.toLowerCase()}@exemplo.com`);
 
-/** Vai ao Google e volta, como o navegador faria. */
-async function peloGoogle(dados: Record<string, unknown>, { inicio = '/api/publico/google', cookie = '' } = {}) {
-  const ida = await chamar(cookie, 'GET', inicio);
-  assert.equal(ida.status, 302, JSON.stringify(ida.corpo));
+/** Vai ao Google e volta, como o navegador faria. Para ligar a uma conta aberta, a ida leva a senha dela. */
+async function peloGoogle(dados: Record<string, unknown>, { inicio = '/api/publico/google', cookie = '', senha = '' } = {}) {
+  const ida = await chamar(cookie, senha ? 'POST' : 'GET', inicio, senha ? { senha } : undefined);
+  assert.equal(ida.status, senha ? 200 : 302, JSON.stringify(ida.corpo));
+  if (senha) ida.para = ida.corpo.endereco;
   const q = new URL(ida.para).searchParams;
   resposta = { iss: 'https://accounts.google.com', aud: 'id-do-app', exp: Date.now() / 1000 + 600, nonce: q.get('nonce'), email_verified: true, ...dados };
   return chamar([cookie, ida.google].filter(Boolean).join('; '), 'GET', `${RETORNO}?code=abc&state=${q.get('state')}`);
@@ -111,11 +112,13 @@ test('Google: o mesmo e-mail não abre uma conta que já existe; ligar exige est
   const g = { sub: 'g-dono', email: 'dono@exemplo.com', name: 'Dono' };
   const r = await peloGoogle(g);
   assert.deepEqual([r.para, r.sessao], ['/?google=ligar', '']);
-  assert.equal((await chamar('', 'GET', '/api/google/ligar')).status, 401);
-  assert.equal((await peloGoogle(g, { inicio: '/api/google/ligar', cookie: dono })).para, '/conta?google=ligado');
+  assert.equal((await chamar('', 'POST', '/api/google/ligar', { senha: 'senha-do-dono' })).status, 401);
+  assert.equal((await chamar(dono, 'POST', '/api/google/ligar', { senha: 'senha-errada' })).status, 400, 'uma sessão esquecida aberta não basta para ligar outra conta Google');
+  assert.equal((await peloGoogle(g, { inicio: '/api/google/ligar', cookie: dono, senha: 'senha-do-dono' })).para, '/conta?google=ligado');
+  assert.equal((await ok(dono, 'GET', '/api/eu')).googleEmail, 'dono@exemplo.com');
   assert.ok((await peloGoogle(g)).sessao);
   const eva = (await peloGoogle({ sub: 'g-eva', email: 'eva@exemplo.com' })).sessao;
-  assert.equal((await peloGoogle(g, { inicio: '/api/google/ligar', cookie: eva })).para, '/conta?google=outra');
+  assert.equal((await peloGoogle(g, { inicio: '/api/google/ligar', cookie: eva, senha: 'sem-senha' })).para, '/conta?google=outra');
   await ok(dono, 'DELETE', '/api/google');
   assert.equal((await peloGoogle(g)).para, '/?google=ligar');
 });
@@ -125,6 +128,16 @@ test('Google: e-mail confirmado toma o lugar de um pedido feito por outra pessoa
   await peloGoogle({ sub: 'g-noa', email: 'noa@exemplo.com', name: 'Noa' });
   await ok(dono, 'POST', `/api/contas/${(await achar('Noa')).id}/aprovar`);
   assert.equal((await chamar('', 'POST', '/api/login', { email: 'noa@exemplo.com', senha: 'senha-do-invasor' })).status, 401);
+});
+
+test('Google: pedido com e-mail confirmado não cede a uma senha, nem com convite', async () => {
+  await peloGoogle({ sub: 'g-gil', email: 'gil@exemplo.com', name: 'Gil' });
+  const { id: turma } = await ok(dono, 'POST', '/api/turmas', { nome: 'Vizinhos' });
+  const { token } = await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {});
+  const r = await chamar('', 'POST', `/api/publico/convite/${token}/conta`, { ...conta('Gil'), senha: 'senha-do-invasor' });
+  assert.deepEqual([r.status, /Google/.test(r.corpo.erro)], [409, true]);
+  const gil = await peloGoogle({ sub: 'g-gil', email: 'gil@exemplo.com', name: 'Gil' }, { inicio: `/api/publico/google?convite=${token}` });
+  assert.equal(gil.para, `/turmas/${turma}`);
 });
 
 test('Google: recusa retorno forjado ou fora das regras', async (t) => {

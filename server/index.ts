@@ -1,10 +1,11 @@
 import { lerModulos } from '../shared/modulos.ts';
 import type { Modo } from './acesso.ts';
-import { criarApp } from './app.ts';
+import { criarApp, lerProxies } from './app.ts';
 import { criarPrimeiroUsuario } from './auth.ts';
-import { manterSessoes } from './campanhas.ts';
+import { buscarResultado, comMemoria } from './caixa.ts';
 import { lerGoogle } from './google.ts';
 import { bancoPostgres, migrar } from './db.ts';
+import { ligarRelogio } from './relogio.ts';
 
 const { ADMIN_NOME = 'Organizador', ADMIN_EMAIL, ADMIN_PASSWORD, PORT = '3000', PROXIES = '1', COOKIE_SEGURO = 'sim', MODO = 'privado', MODULOS } = process.env;
 
@@ -17,7 +18,9 @@ if (MODO !== 'privado') {
 
 let modulos: ReturnType<typeof lerModulos>;
 let google: ReturnType<typeof lerGoogle>;
+let proxies: number;
 try {
+  proxies = lerProxies(PROXIES);
   google = lerGoogle(process.env);
   modulos = lerModulos(MODULOS, false);
 } catch (e) {
@@ -33,18 +36,17 @@ if (ADMIN_EMAIL && ADMIN_PASSWORD) {
   console.warn('Ainda não há conta do dono do servidor. Defina ADMIN_EMAIL e ADMIN_PASSWORD e reinicie.');
 }
 
-const app = await criarApp({ db, modo: MODO as Modo, modulos, google, seguro: COOKIE_SEGURO !== 'nao', proxies: Number(PROXIES), log: true });
+// A mesma memória serve às telas e à busca automática, para a Caixa receber um pedido só.
+const buscar = comMemoria(buscarResultado);
+const app = await criarApp({ db, buscar, modo: MODO as Modo, modulos, google, seguro: COOKIE_SEGURO !== 'nao', proxies, log: true });
 await app.listen({ host: '0.0.0.0', port: Number(PORT) });
 console.log(`BORA no ar na porta ${PORT}.`);
 
-// As sessões de jogo que passam dão lugar a novas, sem depender de alguém abrir a campanha.
-const manter = () => manterSessoes(db).catch((e) => console.error('Não foi possível criar as próximas sessões de jogo:', e));
-void manter();
-const relogio = setInterval(manter, 6 * 3600_000);
+const parar = await ligarRelogio(db, modulos.includes('boloes') ? buscar : null);
 
 for (const sinal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(sinal, async () => {
-    clearInterval(relogio);
+    parar();
     await app.close();
     await db.fechar();
     process.exit(0);

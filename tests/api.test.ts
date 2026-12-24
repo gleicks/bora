@@ -101,6 +101,9 @@ test('link público não expõe contato, Pix, links pessoais nem comprovantes', 
   for (const segredo of ['98888', '99999', 'Lima', 'pix', 'telefone', 'comprovantes', b.participacoes[0].token, b.participacoes[0].id]) {
     assert.ok(!texto.includes(segredo), `vazou ${segredo}`);
   }
+  // Campo novo no bolão só chega aqui se alguém decidir que ele é público.
+  assert.deepEqual(Object.keys(publico).sort(), ['bilhetes', 'concurso', 'entrada', 'historico', 'jogos', 'loteria', 'organizador', 'outrosCustos', 'pagarAte', 'participacoes', 'premio', 'recado', 'resultado', 'sorteioEm', 'status', 'titulo', 'token', 'totais', 'turma', 'valorCota']);
+  assert.deepEqual(Object.keys(publico.participacoes[0]).sort(), ['cotas', 'nome', 'pagamento', 'premio', 'premioPagoEm']);
   const arquivo = (await ok('GET', `/api/boloes/${b.id}`)).participacoes[0].comprovantes[0].id;
   await recusa(404, /não encontrad/, 'GET', `/api/publico/bolao/${b.token}/bilhete/${arquivo}`, undefined, '');
   await recusa(404, /não encontrad/, 'GET', `/api/publico/participacao/${b.participacoes[1].token}/comprovante/${arquivo}`, undefined, '');
@@ -195,6 +198,18 @@ test('valor da cota trava depois do primeiro pagamento', async () => {
 test('envio vindo de outro site é barrado', async () => {
   const r = await app.inject({ method: 'POST', url: '/api/turmas', headers: { cookie: ana, origin: 'https://malicioso.example' }, payload: { nome: 'X' } });
   assert.equal(r.statusCode, 403);
+});
+
+test('recusas do servidor explicam o que houve', async (t) => {
+  await recusa(413, /texto/, 'POST', '/api/turmas', { nome: 'x'.repeat(300 * 1024) });
+  await recusa(413, /6 MB/, 'POST', `/api/publico/participacao/${'a'.repeat(24)}/comprovante`, Buffer.alloc(7 * 1024 * 1024), '', 'image/png');
+  await recusa(400, /atualize/i, 'POST', '/api/turmas', '{"nome":', ana, 'application/json');
+  // O conflito também vai para o registro de erros do servidor.
+  t.mock.method(console, 'error', () => {});
+  const conflito = await criarApp({ db, buscar: async () => { throw Object.assign(new Error('duplicate key value'), { code: '23505' }); } });
+  const r = await conflito.inject({ url: '/api/loterias', headers: { cookie: ana } });
+  assert.deepEqual([r.statusCode, /outra tela/.test(r.json().erro)], [409, true]);
+  await conflito.close();
 });
 
 test('trocar a senha derruba as outras sessões', async () => {

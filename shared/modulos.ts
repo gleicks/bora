@@ -37,5 +37,12 @@ export function lerModulos(texto: string | undefined, publico: boolean): Modulo[
   return pedidos.length ? MODULOS.filter((m) => pedidos.includes(m)) : MODULOS.filter((m) => !(publico && m === 'boloes'));
 }
 
+/** O que um prato pode conter. São os casos mais comuns nas restrições alimentares, e não a lista completa de alergênicos. */
+export const CONTEM = { gluten: 'Glúten', leite: 'Leite', ovo: 'Ovo', amendoim: 'Amendoim', castanhas: 'Castanhas', mar: 'Peixe ou frutos do mar', soja: 'Soja', carne: 'Carne' } as const;
+export type Contem = keyof typeof CONTEM;
+
 export const CATEGORIAS = { prato: 'Prato principal', acompanhamento: 'Acompanhamentos', sobremesa: 'Sobremesa', bebida: 'Bebidas', item: 'Quem leva o quê' } as const;
 export type Categoria = keyof typeof CATEGORIAS;
+/** Partes do cardápio que ninguém assumiu. Com a lista ainda vazia, não há o que avisar. */
+export const semNinguem = (itens: { categoria: Categoria; responsavel: string | null }[]): Categoria[] =>
+  (itens.length ? (['prato', 'acompanhamento', 'sobremesa', 'bebida'] as const).filter((c) => !itens.some((i) => i.categoria === c && i.responsavel)) : []);

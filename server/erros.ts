@@ -6,7 +6,7 @@ export class Aviso extends Error {
     this.status = status;
   }
 }
-const FEMININOS = ['Turma', 'Pessoa', 'Campanha', 'Despesa', 'Restrição'];
+const FEMININOS = ['Turma', 'Pessoa', 'Campanha', 'Despesa', 'Restrição', 'Enquete', 'Data'];
 export const naoEncontrado = (o: string) => new Aviso(`${o} não ${FEMININOS.includes(o) ? 'encontrada' : 'encontrado'}.`, 404);
 
 /** Converte erros de validação das regras compartilhadas em Aviso. */

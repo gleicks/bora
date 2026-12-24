@@ -24,4 +24,7 @@ Demonstração no ar, com dados fictícios que somem ao encerrar (Ctrl+C).
   Vaquinha         ${base}${links.vaquinha}
   Jogador de RPG   ${base}${links.rpg}
   Futsal           ${base}${links.futsal}
+  Quadra a pagar   ${base}${links.partida}
+  Enquete de data  ${base}${links.enquete}
+  Cartão           ${base}${links.cartao}
 `);

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Modulo } from '../shared/modulos.ts';
 import { acessar, exigirAdmin, type Modo } from './acesso.ts';
-import { abrirSessao, exigirLogin, gerarHash, novoToken, resumo, verConta } from './auth.ts';
+import { abrirSessao, confere, exigirLogin, gerarHash, novoToken, resumo, verConta } from './auth.ts';
 import { nomePublico } from './boloes.ts';
 import type { Banco, Consulta } from './db.ts';
 import { Aviso } from './erros.ts';
@@ -98,9 +98,14 @@ export async function rotasConvites(app: FastifyInstance, { db, modo, modulos, s
     await ler(db.q, req.params.token);
     const email = req.body.email.trim().toLowerCase();
     const senha = await gerarHash(req.body.senha);
+    const [pedido] = await db.q('SELECT senha_hash FROM usuarios WHERE email = $1 AND NOT aprovado', [email]);
+    if (pedido && !pedido.senha_hash) throw new Aviso('Já existe um pedido de conta com este e-mail, feito pelo Google. Entre com o Google para aceitar o convite.', 409);
+    const provada: string | null = pedido && await confere(req.body.senha, pedido.senha_hash) ? pedido.senha_hash : null;
     const { u, turmaId } = await db.tx(async (q) => {
-      // Um pedido de conta sem resposta dá lugar à conta criada com o convite.
-      const [novo] = await q('INSERT INTO usuarios (nome, email, senha_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET nome = excluded.nome, senha_hash = excluded.senha_hash, google_sub = NULL, aprovado = true WHERE NOT usuarios.aprovado RETURNING *', [nomeLimpo(req.body.nome), email, senha]);
+      // Um pedido de conta sem resposta dá lugar à conta criada com o convite. Ninguém confirmou aquele e-mail:
+      // sem a mesma senha, pode ser de outra pessoa, e a entrada que ela pediu em outra turma não passa para esta conta.
+      await q('DELETE FROM usuarios WHERE email = $1 AND NOT aprovado AND senha_hash IS DISTINCT FROM $2', [email, provada]);
+      const [novo] = await q('INSERT INTO usuarios (nome, email, senha_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET nome = excluded.nome, senha_hash = excluded.senha_hash, aprovado = true WHERE NOT usuarios.aprovado AND usuarios.google_sub IS NULL RETURNING *', [nomeLimpo(req.body.nome), email, senha]);
       if (!novo) throw new Aviso('Já existe uma conta com este e-mail. Entre com ela para aceitar o convite.', 409);
       return { u: novo, ...(await entrarNaTurma(q, modo, req.params.token, novo as any)) };
     });

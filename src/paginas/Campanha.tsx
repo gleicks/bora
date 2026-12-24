@@ -6,11 +6,12 @@ import { descreverJogo, IDS_JOGOS, JOGOS, maiuscula, mestreJoga, novoJogo, termo
 import { descreverRegra, FREQUENCIAS, proximasDatas, type Frequencia } from '../../shared/sessoes.ts';
 import { api, useDados } from '../api.ts';
 import { RAIZ } from '../links.ts';
-import { diaHora, diaLongo, doCampo, hora, linkWhatsApp, paraCampo, plural } from '../formato.ts';
+import { diaHora, diaLongo, doCampo, hora, linkWhatsApp, paraCampo, plural, reais } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, TrocarLink, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Compartilhar, origem } from '../ui/entrada.tsx';
-import { Faixa, Local, papelNoJogo } from '../ui/evento.tsx';
+import { Classificacao, Faixa, Local, papelNoJogo } from '../ui/evento.tsx';
 import { EscolherPessoas } from './Evento.tsx';
+import { dataDaEnquete } from './FormEvento.tsx';
 import type { DadosTurma } from './Turma.tsx';
 
 type Aba = 'sessoes' | 'jogadores' | 'diario';
@@ -56,11 +57,12 @@ export function Campanha() {
             {futuras.length ? <ul className="divide-y divide-linha">{futuras.map((s) => <LinhaSessao key={s.id} s={s} k={k} />)}</ul> : <p>Nenhuma {t.encontro} marcada.</p>}</Papel>}
           {aba === 'jogadores' && <Jogadores k={k} setDados={setDados} />}
           {aba === 'diario' && <Papel><h2 className="mb-1 text-xl">{t.historico} d{t.o} {t.conjunto}</h2>
-            {passadas.length ? <ul className="divide-y divide-linha">{passadas.map((s) => <li key={s.id} className="py-3"><Link to={`/eventos/${s.id}`} className="font-semibold hover:text-caneta"><span className="inline-block first-letter:uppercase">{diaLongo(s.em)}</span></Link><p className="whitespace-pre-line [overflow-wrap:anywhere]">{s.resumo || <span className="text-lapis">Sem resumo. O {t.mestre} pode escrever pela página dele ou abrindo a {t.encontro}.</span>}</p></li>)}</ul> : <p className="text-lapis">As {t.encontros} que já aconteceram aparecem aqui, com o resumo do {t.mestre}.</p>}</Papel>}
+            {passadas.length ? <ul className="divide-y divide-linha">{passadas.map((s) => <li key={s.id} className="py-3"><Link to={`/eventos/${s.id}`} className="font-semibold hover:text-caneta"><span className="inline-block first-letter:uppercase">{diaLongo(s.em)}</span></Link><p className="text-lapis empty:hidden">{[s.times.length > 0 && s.times.every((x) => x.pontos !== null) && `Placar: ${s.times.map((x) => x.pontos).join(' a ')}`, s.gastos > 0 && `Gastos de ${reais(s.gastos)}`].filter(Boolean).join('. ')}</p><p className="whitespace-pre-line [overflow-wrap:anywhere]">{s.resumo || <span className="text-lapis">Sem resumo. O {t.mestre} pode escrever pela página dele ou abrindo a {t.encontro}.</span>}</p></li>)}</ul> : <p className="text-lapis">As {t.encontros} que já aconteceram aparecem aqui, com o resumo do {t.mestre}.</p>}</Papel>}
         </div>
         <div className="space-y-4">
           {k.recado && <Papel><h2 className="mb-1 text-xl">Recado</h2><p className="whitespace-pre-line [overflow-wrap:anywhere]">{k.recado}</p></Papel>}
-          <Papel><p>{k.minimo ? `A ${t.encontro} acontece com pelo menos ${plural(k.minimo, 'jogador', 'jogadores')}${mestreJoga(k.jogo) ? '' : `, sem contar o ${t.mestre}`}.` : 'Sem mínimo de jogadores definido.'}</p>{k.frequencia !== 'avulsa' && ativa && <p className="mt-2 text-lapis">O BORA mantém as próximas 8 {t.encontros} marcadas.</p>}</Papel>
+          <Papel><p>{k.minimo ? `A ${t.encontro} acontece com pelo menos ${plural(k.minimo, 'jogador', 'jogadores')}${mestreJoga(k.jogo) ? '' : `, sem contar o ${t.mestre}`}.` : 'Sem mínimo de jogadores definido.'}</p>{k.maximo > 0 && <p className="mt-2">São {plural(k.maximo, 'vaga', 'vagas')}. Quem confirma depois entra na fila de espera e sobe sozinho quando alguém desiste.</p>}{k.frequencia !== 'avulsa' && ativa && <p className="mt-2 text-lapis">O BORA mantém as próximas 8 {t.encontros} marcadas.</p>}</Papel>
+          <Classificacao ranking={k.ranking} />
           {k.token && <TrocarLink url={`/api/campanhas/${k.id}/novo-link`} de={`d${t.o} ${t.conjunto}`} texto={`Trocar link d${t.o} ${t.conjunto}`} pronto={setDados} className="botao w-full" />}
           {ativa && <button type="button" className="botao botao-perigo w-full" disabled={ocupado} onClick={async () => { if (await confirmar({ titulo: `Encerrar ${t.o} ${t.conjunto}?`, texto: `As próximas ${t.encontros} saem da agenda. O ${t.historico.toLowerCase()} continua, e dá para reabrir.`, acao: `Encerrar ${t.conjunto}` })) situacao('encerrada', `${Conjunto} encerrad${t.o}.`); }}>Encerrar {t.conjunto}</button>}
         </div>
@@ -70,10 +72,10 @@ export function Campanha() {
   );
 }
 
-function LinhaSessao({ s, k: { minimo, jogo } }: { s: Sessao; k: CampanhaCompleta }) {
+function LinhaSessao({ s, k: { minimo, maximo, jogo } }: { s: Sessao; k: CampanhaCompleta }) {
   const cancelada = s.status === 'cancelado';
   const falta = minimo - s.jogadoresVao;
-  const nota = cancelada ? 'Cancelada' : s.mestreVai === 'nao' ? `O ${termos(jogo).mestre} não vai` : falta > 0 ? `${falta === 1 ? 'Falta' : 'Faltam'} ${plural(falta, 'jogador', 'jogadores')}` : minimo ? 'Tem gente suficiente' : '';
+  const nota = cancelada ? 'Cancelada' : s.mestreVai === 'nao' ? `O ${termos(jogo).mestre} não vai` : falta > 0 ? `${falta === 1 ? 'Falta' : 'Faltam'} ${plural(falta, 'jogador', 'jogadores')}` : maximo && s.jogadoresVao >= maximo ? `Vagas preenchidas${s.naFila ? `, ${s.naFila} na fila` : ''}` : minimo ? 'Tem gente suficiente' : '';
   return (
     <li><Link to={`/eventos/${s.id}`} className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
       <span className={cancelada ? 'text-lapis' : ''}><span className={`inline-block font-semibold first-letter:uppercase group-hover:text-caneta ${cancelada ? 'line-through' : ''}`}>{diaLongo(s.em)}</span><span className="block text-lapis">às {hora(s.em)}{s.mudada && ', data alterada'}{s.local && `, ${s.local}`}</span></span>
@@ -149,7 +151,7 @@ export function FormCampanha({ turma, k }: { turma: DadosTurma; k?: CampanhaComp
   const [jogo, setJogo] = useState<Jogo>(k?.jogo ?? (IDS_JOGOS.includes(pedido) ? pedido : 'rpg'));
   const palavras = termos(jogo);
   const { qual } = JOGOS[jogo];
-  const [inicio, setInicio] = useState(k ? paraCampo(k.inicio) : '');
+  const [inicio, setInicio] = useState(k ? paraCampo(k.inicio) : dataDaEnquete(busca) ?? '');
   const [frequencia, setFrequencia] = useState<Frequencia>(k?.frequencia ?? 'semanal');
   const [jogadores, setJogadores] = useState<string[]>([]);
   const pessoas = turma.pessoas.filter((p) => p.ativo || p.temConta);
@@ -160,7 +162,7 @@ export function FormCampanha({ turma, k }: { turma: DadosTurma; k?: CampanhaComp
     ev.preventDefault();
     const f = new FormData(ev.currentTarget);
     const t = (c: string) => String(f.get(c) ?? '').trim();
-    const corpo = { nome: t('nome'), jogo, sistema: t('sistema'), mestreId: t('mestreId'), local: t('local'), mapa: t('mapa'), recado: t('recado'), minimo: Number(t('minimo') || 0), inicio: doCampo(inicio), frequencia };
+    const corpo = { nome: t('nome'), jogo, sistema: t('sistema'), mestreId: t('mestreId'), local: t('local'), mapa: t('mapa'), recado: t('recado'), minimo: Number(t('minimo') || 0), maximo: Number(t('maximo') || 0), inicio: doCampo(inicio), frequencia };
     void executar(async () => {
       if (k) { await api('PUT', `/api/campanhas/${k.id}`, corpo); await ir(`/campanhas/${k.id}`); return; }
       const nova = await api('POST', `/api/turmas/${turma.id}/campanhas`, { ...corpo, jogadorIds: jogadores });
@@ -174,7 +176,7 @@ export function FormCampanha({ turma, k }: { turma: DadosTurma; k?: CampanhaComp
       <Papel>
         <form onSubmit={enviar} className="space-y-5">
           <Campo rotulo="Jogo"><select className="campo" value={jogo} onChange={(ev) => setJogo(ev.target.value as Jogo)}>{IDS_JOGOS.map((j) => <option key={j} value={j}>{JOGOS[j].nome}</option>)}</select></Campo>
-          <Campo rotulo={`Nome d${palavras.o} ${palavras.conjunto}`} dica={jogo === 'rpg' ? undefined : 'Como Futebol de quinta ou Noite de jogos.'}><input className="campo" name="nome" defaultValue={k?.nome} maxLength={80} required /></Campo>
+          <Campo rotulo={`Nome d${palavras.o} ${palavras.conjunto}`} dica={jogo === 'rpg' ? undefined : 'Como Futebol de quinta ou Noite de jogos.'}><input className="campo" name="nome" defaultValue={k?.nome ?? busca.get('titulo') ?? ''} maxLength={80} required /></Campo>
           <div className={`grid gap-4 ${qual ? 'sm:grid-cols-2' : ''}`}>
             {qual && <Campo rotulo={`${qual.rotulo} (opcional)`} dica={qual.dica}><input className="campo" name="sistema" defaultValue={k?.sistema} maxLength={60} /></Campo>}
             <Campo rotulo={maiuscula(palavras.mestre)} dica={`Se tiver conta, também pode gerir ${palavras.o} ${palavras.conjunto}.`}><select className="campo" name="mestreId" defaultValue={k?.mestreId ?? turma.minhaPessoaId} required>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.id === turma.minhaPessoaId && ' (você)'}</option>)}</select></Campo>
@@ -184,8 +186,11 @@ export function FormCampanha({ turma, k }: { turma: DadosTurma; k?: CampanhaComp
             <Campo rotulo="Repetição"><select className="campo" value={frequencia} onChange={(ev) => setFrequencia(ev.target.value as Frequencia)}>{FREQUENCIAS.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></Campo>
           </div>
           {previa.length > 0 && <p className="nota"><strong>{descreverRegra(data!, frequencia)}.</strong> Próximas: {previa.map((d) => diaHora(d)).join('; ')}.</p>}
-          {mudou && <p className="nota nota-alerta">As próximas {palavras.encontros} sem nenhuma resposta passam para as novas datas. As que já têm resposta, resumo ou data alterada ficam onde estão: cancele as que não valerem mais.</p>}
-          <Campo rotulo="Mínimo de jogadores (opcional)" dica={mestreJoga(jogo) ? undefined : `Sem contar o ${palavras.mestre}.`}><input className="campo" type="number" name="minimo" min={0} max={50} defaultValue={k?.minimo || ''} /></Campo>
+          {mudou && <p className="nota nota-alerta">As próximas {palavras.encontros} em que ninguém respondeu nem mexeu passam para as novas datas. As outras ficam onde estão: cancele as que não valerem mais.</p>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo="Mínimo de jogadores (opcional)" dica={mestreJoga(jogo) ? undefined : `Sem contar o ${palavras.mestre}.`}><input className="campo" type="number" name="minimo" min={0} max={50} defaultValue={k?.minimo || ''} /></Campo>
+            <Campo rotulo="Número de vagas (opcional)" dica="Quem confirmar depois entra na fila de espera."><input className="campo" type="number" name="maximo" min={0} max={50} defaultValue={k?.maximo || ''} /></Campo>
+          </div>
           <Campo rotulo="Local (opcional)"><input className="campo" name="local" defaultValue={k?.local} maxLength={200} /></Campo>
           <Campo rotulo={`Link do mapa ou da ${jogo === 'rpg' ? 'mesa virtual' : 'sala on-line'} (opcional)`}><input className="campo" type="url" name="mapa" pattern="https?://.+" placeholder="https://" defaultValue={k?.mapa} maxLength={500} /></Campo>
           <Campo rotulo="Recado (opcional)"><textarea className="campo min-h-24" name="recado" defaultValue={k?.recado} maxLength={1000} /></Campo>

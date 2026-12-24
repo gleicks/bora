@@ -6,7 +6,26 @@
     android:layout_height="match_parent"
     android:background="@color/papel">
 
-    <FrameLayout android:id="@+id/pagina" android:layout_width="match_parent" android:layout_height="match_parent" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/recebido"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:background="@color/caneta_clara"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp"
+            android:visibility="gone">
+
+            <TextView style="@style/Texto" android:layout_width="0dp" android:layout_marginEnd="12dp" android:layout_weight="1" android:text="@string/recebido" />
+            <Button android:id="@+id/descartar" style="@style/Botao" android:layout_width="wrap_content" android:paddingHorizontal="16dp" android:text="@string/descartar" />
+        </LinearLayout>
+
+        <FrameLayout android:id="@+id/pagina" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    </LinearLayout>
 
     <ProgressBar
         android:id="@+id/progresso"

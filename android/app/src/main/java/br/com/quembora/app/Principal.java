@@ -1,14 +1,19 @@
 package br.com.quembora.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -18,6 +23,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.CalendarContract;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -41,10 +47,8 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -52,14 +56,20 @@ import java.util.concurrent.Executors;
 
 /**
  * Mostra o BORA do servidor que a pessoa escolheu. As telas vêm do servidor, então estão sempre na versão dele.
- * O aplicativo cuida do que a página não alcança: escolher o servidor, enviar foto, guardar arquivo, pôr na agenda e o botão de voltar.
+ * O aplicativo cuida do que a página não alcança: escolher o servidor, enviar foto, receber o comprovante do banco, guardar arquivo,
+ * pôr na agenda, avisar na tela do celular e o botão de voltar.
  */
 public final class Principal extends Activity {
     /** Domínio que o Google reserva para arquivos de dentro do aplicativo. Nunca vai para a rede. */
     private static final String INTERNO = "https://appassets.androidplatform.net";
     private static final String DEMO = INTERNO + "/demo/";
-    private static final String CHAVE_SERVIDOR = "servidor";
+    static final String CHAVE_SERVIDOR = "servidor";
+    private static final String CHAVE_PERGUNTOU = "perguntou_avisos";
+    private static final String CAMINHO = "caminho";
+    /** Página com tudo que a pessoa deve. Veja src/paginas/Pagar.tsx. */
+    private static final String A_PAGAR = "/pagar";
     private static final int PEDIDO_ARQUIVO = 1;
+    private static final int PEDIDO_AVISOS = 2;
     /** O que pode sair para outro aplicativo. O resto, como intent:, uma página poderia usar para abrir telas internas de outros. */
     private static final Set<String> PARA_FORA = Set.of("https", "http", "mailto", "tel", "sms", "geo", "whatsapp");
     private static final Map<String, String> TIPOS = Map.of(
@@ -81,12 +91,24 @@ public final class Principal extends Activity {
     private boolean falhou;
     private ValueCallback<Uri[]> esperandoArquivo;
     private Uri foto;
+    /** Arquivo que veio pelo Compartilhar de outro aplicativo e espera a pessoa escolher onde entregar. */
+    private Uri recebido;
+
+    /** O que o aplicativo lembra. O nome é o que a versão 0.3 usava, para ninguém ter de escolher o servidor de novo. */
+    static SharedPreferences guardado(Context c) {
+        return c.getSharedPreferences("Principal", MODE_PRIVATE);
+    }
+
+    /** Abre uma página do servidor da pessoa, a partir de um aviso ou da tela inicial. */
+    static Intent em(Context c, String caminho) {
+        return new Intent(c, Principal.class).setAction(Intent.ACTION_VIEW).putExtra(CAMINHO, caminho).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
 
     @Override
     protected void onCreate(Bundle estado) {
         super.onCreate(estado);
         setContentView(R.layout.principal);
-        guardado = getPreferences(MODE_PRIVATE);
+        guardado = guardado(this);
         escolha = findViewById(R.id.escolha);
         falha = findViewById(R.id.falha);
         progresso = findViewById(R.id.progresso);
@@ -101,13 +123,39 @@ public final class Principal extends Activity {
         findViewById(R.id.demo).setOnClickListener(v -> abrir(DEMO));
         findViewById(R.id.trocar).setOnClickListener(v -> mostrarEscolha());
         findViewById(R.id.tentar).setOnClickListener(v -> { falha.setVisibility(View.GONE); web.reload(); });
+        findViewById(R.id.descartar).setOnClickListener(v -> receber(null));
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::voltar);
 
         String servidor = guardado.getString(CHAVE_SERVIDOR, "");
         String antes = estado == null ? "" : estado.getString("origem", "");
+        // Voltar pela lista de aplicativos recentes repete o último pedido, que já foi atendido.
+        if (estado == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) receber(arquivoDe(getIntent()));
         if (!antes.isEmpty() && web.restoreState(estado) != null) origem = antes;
-        else if (!servidor.isEmpty()) abrir(servidor + "/");
+        else if (!servidor.isEmpty()) abrir(servidor + (recebido == null ? caminho(getIntent()) : A_PAGAR));
         else mostrarEscolha();
+        Vigia.ligar(this);
+    }
+
+    /** O aplicativo já estava aberto quando a pessoa tocou em um aviso ou compartilhou um arquivo. */
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        String servidor = guardado.getString(CHAVE_SERVIDOR, "");
+        Uri arquivo = arquivoDe(i);
+        if (arquivo != null) receber(arquivo);
+        if (servidor.isEmpty()) return;
+        if (i.hasExtra(CAMINHO)) abrir(servidor + caminho(i));
+        // Quem copiou o código Pix, foi ao banco e voltou já está na página certa.
+        else if (arquivo != null) web.evaluateJavascript("Boolean(document.querySelector('input[type=file]'))", tem -> {
+            if (!isDestroyed() && !(origem.equals(servidor) && "true".equals(tem))) abrir(servidor + A_PAGAR);
+        });
+    }
+
+    /** Outros aplicativos também podem mandar este pedido. Começando com barra, o endereço nunca sai do servidor da pessoa. */
+    private static String caminho(Intent i) {
+        String c = i.getStringExtra(CAMINHO);
+        return c != null && c.startsWith("/") ? c : "/";
     }
 
     @Override
@@ -123,6 +171,7 @@ public final class Principal extends Activity {
     protected void onPause() {
         web.onPause();
         CookieManager.getInstance().flush();
+        if (Proximo.naTela(this)) Vigia.procurarAgora(this);
         super.onPause();
     }
 
@@ -130,6 +179,7 @@ public final class Principal extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        getSystemService(NotificationManager.class).cancelAll();
     }
 
     @Override
@@ -166,8 +216,8 @@ public final class Principal extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        // A página usa este nome para saber que está no aplicativo. Veja NO_APP em src/links.ts.
-        s.setUserAgentString(s.getUserAgentString() + " BoraApp/1");
+        // A página usa este nome para saber que está no aplicativo, e o número para saber o que ele faz. Veja VERSAO_APP em src/links.ts.
+        s.setUserAgentString(s.getUserAgentString() + " BoraApp/2");
         WebView.setWebContentsDebuggingEnabled(deTeste());
         web.setWebViewClient(new Navegacao());
         web.setWebChromeClient(new Janelas());
@@ -245,6 +295,7 @@ public final class Principal extends Activity {
                     avisar(erro);
                     return;
                 }
+                if (!servidor.equals(guardado.getString(CHAVE_SERVIDOR, ""))) Vigia.esquecer(this);
                 guardado.edit().putString(CHAVE_SERVIDOR, servidor).apply();
                 String caminho = u.getEncodedPath() == null || u.getEncodedPath().isEmpty() ? "/" : u.getEncodedPath();
                 abrir(servidor + caminho);
@@ -265,12 +316,7 @@ public final class Principal extends Activity {
             c.setConnectTimeout(10_000);
             c.setReadTimeout(10_000);
             if (c.getResponseCode() != 200) return null;
-            byte[] corpo = new byte[256];
-            int lidos = 0;
-            try (InputStream i = c.getInputStream()) {
-                for (int n; lidos < corpo.length && (n = i.read(corpo, lidos, corpo.length - lidos)) > 0; ) lidos += n;
-            }
-            boolean bora = new String(corpo, 0, lidos, StandardCharsets.UTF_8).replace(" ", "").contains("\"ok\":true");
+            boolean bora = Vigia.corpo(c, 256).replace(" ", "").contains("\"ok\":true");
             return bora ? Endereco.origem(Uri.parse(c.getURL().toString())) : null;
         } finally {
             c.disconnect();
@@ -323,6 +369,10 @@ public final class Principal extends Activity {
     private void comando(Uri u) {
         if ("servidor".equals(u.getHost())) {
             mostrarEscolha();
+        } else if ("avisos".equals(u.getHost())) {
+            ligarAvisos();
+        } else if ("proximo".equals(u.getHost())) {
+            if (!Proximo.oferecer(this)) Toast.makeText(this, R.string.proximo_na_mao, Toast.LENGTH_LONG).show();
         } else if ("agenda".equals(u.getHost())) {
             long inicio;
             long fim;
@@ -339,6 +389,49 @@ public final class Principal extends Activity {
                 .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, inicio)
                 .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, fim));
         }
+    }
+
+    // Avisos na tela do celular
+
+    /** Enquanto o Android deixa, pergunta. Depois disso, só a tela de notificações dele liga e desliga. */
+    private void ligarAvisos() {
+        if (Build.VERSION.SDK_INT >= 33 && podePerguntar(Manifest.permission.POST_NOTIFICATIONS)) {
+            guardado.edit().putBoolean(CHAVE_PERGUNTOU, true).apply();
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, PEDIDO_AVISOS);
+        } else {
+            abrirFora(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        }
+    }
+
+    /** O Android só aceita a segunda pergunta depois de uma recusa simples. Depois de duas, ignora o pedido sem avisar. */
+    private boolean podePerguntar(String permissao) {
+        return checkSelfPermission(permissao) != PackageManager.PERMISSION_GRANTED
+            && (!guardado.getBoolean(CHAVE_PERGUNTOU, false) || shouldShowRequestPermissionRationale(permissao));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int pedido, String[] permissoes, int[] respostas) {
+        super.onRequestPermissionsResult(pedido, permissoes, respostas);
+        if (pedido != PEDIDO_AVISOS || respostas.length == 0) return;
+        boolean sim = respostas[0] == PackageManager.PERMISSION_GRANTED;
+        Toast.makeText(this, sim ? R.string.avisos_ligados : R.string.avisos_desligados, Toast.LENGTH_LONG).show();
+        if (sim) Vigia.procurarAgora(this);
+    }
+
+    // Arquivos
+
+    /** Foto ou PDF que outro aplicativo compartilhou. Só vale content:, porque file: poderia apontar para dentro do próprio BORA. */
+    @SuppressWarnings("deprecation")
+    private static Uri arquivoDe(Intent i) {
+        if (!Intent.ACTION_SEND.equals(i.getAction())) return null;
+        Uri u = Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class) : i.getParcelableExtra(Intent.EXTRA_STREAM);
+        return u != null && ContentResolver.SCHEME_CONTENT.equals(u.getScheme()) ? u : null;
+    }
+
+    /** Guarda o arquivo até a pessoa tocar em Enviar comprovante. Com null, desiste dele. */
+    private void receber(Uri arquivo) {
+        recebido = arquivo;
+        findViewById(R.id.recebido).setVisibility(arquivo == null ? View.GONE : View.VISIBLE);
     }
 
     /** Comprovante em PDF, que a página não sabe mostrar. Leva a sessão junto, só para o próprio servidor. */
@@ -401,6 +494,11 @@ public final class Principal extends Activity {
         @Override
         public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> resposta, FileChooserParams pedido) {
             entregarArquivo(null);
+            if (recebido != null) {
+                resposta.onReceiveValue(new Uri[] {recebido});
+                receber(null);
+                return true;
+            }
             esperandoArquivo = resposta;
             Intent arquivos = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "application/pdf"});

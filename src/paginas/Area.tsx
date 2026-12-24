@@ -1,4 +1,4 @@
-import { House, UserRound, UsersRound } from 'lucide-react';
+import { Bell, House, UserRound, UsersRound } from 'lucide-react';
 import { Suspense, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import type { verConta } from '../../server/auth.ts';
@@ -11,8 +11,8 @@ import { NO_APP, TROCAR_SERVIDOR } from '../links.ts';
 import { ICONES_MODULOS, rotaModulo } from '../ui/evento.tsx';
 import { GitHub, Logo, Marca, Simbolo } from '../ui/marca.tsx';
 
-/** `pendentes` são os pedidos de conta, que só o dono do servidor recebe. */
-export type Usuario = ReturnType<typeof verConta> & { pendentes: number };
+/** `avisos` são os que a pessoa ainda não viu. `pendentes` são os pedidos de conta, que só o dono do servidor recebe. */
+export type Usuario = ReturnType<typeof verConta> & { avisos: number; pendentes: number };
 export const useUsuario = () => useOutletContext<{ usuario: Usuario; setDados: (u: Usuario) => void; setModulo: (m: Modulo | null) => void }>();
 
 export const sair = async () => { await api('POST', '/api/logout'); location.assign(import.meta.env.BASE_URL); };
@@ -34,7 +34,7 @@ export function Area() {
         <Navegacao usuario={usuario} aberto={modulo} />
         {/* O cabeçalho continua na tela enquanto a página chega. */}
         <div className="max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]"><Suspense fallback={<Carregando />}><Outlet context={{ usuario, setDados, setModulo }} /></Suspense></div>
-        <Barra pendentes={usuario.pendentes} />
+        <Barra usuario={usuario} />
       </>
     );
   }
@@ -44,19 +44,23 @@ export function Area() {
 
 const VOLTAR_DEMO = NO_APP ? 'Sair da demonstração' : 'Voltar ao site';
 
-/** No celular, a navegação fica embaixo. Tudo o que não é Turmas nem Conta parte da tela inicial. */
-function Barra({ pendentes }: { pendentes: number }) {
+/** O que espera a pessoa em cada item da navegação. O leitor de tela ouve o que o número conta. */
+const novidades = (u: Usuario): Record<string, [number, string]> => ({ '/avisos': [u.avisos, 'avisos novos'], '/conta': [u.pendentes, 'pedidos de conta'] });
+
+/** No celular, a navegação fica embaixo. Tudo o que não está nela parte da tela inicial. */
+function Barra({ usuario }: { usuario: Usuario }) {
   const { pathname } = useLocation();
-  const itens = [{ para: '/', nome: 'Início', Icone: House }, { para: '/turmas', nome: 'Turmas', Icone: UsersRound }, { para: '/conta', nome: 'Conta', Icone: UserRound }];
+  const itens = [{ para: '/', nome: 'Início', Icone: House }, { para: '/turmas', nome: 'Turmas', Icone: UsersRound }, { para: '/avisos', nome: 'Avisos', Icone: Bell }, { para: '/conta', nome: 'Conta', Icone: UserRound }];
   const atual = itens.findLast((i) => pathname.startsWith(i.para));
   return (
     <nav aria-label="Principal" className="barra font-marca">
-      {itens.map((i) => (
-        <Link key={i.para} to={i.para} aria-current={pathname === i.para ? 'page' : undefined} className={`barra-item ${i === atual ? 'barra-atual' : ''}`}>
+      {itens.map((i) => {
+        const [quantos, oque] = novidades(usuario)[i.para] ?? [0, ''];
+        return <Link key={i.para} to={i.para} aria-current={pathname === i.para ? 'page' : undefined} className={`barra-item ${i === atual ? 'barra-atual' : ''}`}>
           <span><i.Icone size={22} aria-hidden /></span>{i.nome}
-          {i.para === '/conta' && pendentes > 0 && <span className="absolute top-1 left-[calc(50%+0.375rem)] grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1 text-xs text-white"><span className="sr-only">, pedidos de conta: </span>{pendentes}</span>}
-        </Link>
-      ))}
+          {quantos > 0 && <span className="absolute top-1 left-[calc(50%+0.375rem)] grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1 text-xs text-white"><span className="sr-only">, {oque}: </span>{quantos > 99 ? '99+' : quantos}</span>}
+        </Link>;
+      })}
     </nav>
   );
 }
@@ -66,6 +70,7 @@ function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | nul
   const { pathname } = useLocation();
   const { ocupado, executar } = useAcao();
   const estilo = ({ isActive }: { isActive: boolean }) => `relative flex min-h-11 items-center gap-2 rounded-xl px-2.5 ${isActive ? 'bg-caneta-clara text-caneta' : 'text-lapis hover:text-tinta'}`;
+  const numero = (para: string) => { const [quantos, oque] = novidades(usuario)[para]!; return quantos > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">, {oque}: </span>{quantos > 99 ? '99+' : quantos}</span>; };
   /** Resultados pertence a Bolões, e os grupos de jogo, a Games. */
   const dentro = (id: Modulo) => id === aberto || (id === 'boloes' && pathname.startsWith('/resultados')) || (id === 'games' && pathname.startsWith('/campanhas'));
   return (
@@ -90,9 +95,8 @@ function Navegacao({ usuario, aberto }: { usuario: Usuario; aberto: Modulo | nul
         )}
         <nav aria-label="Principal" className="ml-auto flex items-center gap-1 max-md:hidden">
           <NavLink to="/turmas" className={estilo}><UsersRound size={20} aria-hidden className="max-lg:hidden" /> Turmas</NavLink>
-          <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta
-            {usuario.pendentes > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-falta px-1.5 text-xs text-white"><span className="sr-only">Pedidos de conta: </span>{usuario.pendentes}</span>}
-          </NavLink>
+          <NavLink to="/avisos" className={estilo}><Bell size={20} aria-hidden className="max-lg:hidden" /> Avisos{numero('/avisos')}</NavLink>
+          <NavLink to="/conta" className={estilo}><UserRound size={20} aria-hidden className="max-lg:hidden" /> Conta{numero('/conta')}</NavLink>
           <button type="button" disabled={ocupado} className="min-h-11 rounded-xl px-2.5 text-lapis underline-offset-3 hover:text-tinta hover:underline" onClick={() => void executar(sair)}>Sair</button>
         </nav>
       </div>
@@ -106,6 +110,7 @@ const AVISOS_GOOGLE: Record<string, string> = {
   pendente: 'Pedido enviado. O dono deste servidor precisa aprovar a sua conta. Depois, é só entrar com o Google.',
   cheio: 'Há muitos pedidos de conta esperando resposta. Tente de novo outro dia.',
   fechado: 'O cadastro não está aberto neste servidor.',
+  bloqueada: 'Esta conta está bloqueada. Fale com o dono deste servidor.',
 };
 
 /** Aviso trazido pela volta do Google. Sai do endereço para não reaparecer ao recarregar. */

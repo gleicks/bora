@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LOTERIAS, contarAcertos, gerarJogo, precoJogo, premioEstimado, ratear, validarJogo } from '../shared/loterias.ts';
+import { LOTERIAS, contarAcertos, gerarJogo, megaDaVirada, precoJogo, premioEstimado, ratear, validarJogo } from '../shared/loterias.ts';
 import { crc16, normalizarChave, pixCopiaECola } from '../shared/pix.ts';
 import { comMemoria, criarBusca, interpretar, interpretarAberta } from '../server/caixa.ts';
 import { nomePublico } from '../server/boloes.ts';
+import { falta } from '../src/formato.ts';
 
 const { megasena, lotofacil, diadesorte, duplasena, supersete, lotomania, maismilionaria } = LOTERIAS;
 
@@ -97,6 +98,18 @@ test('resposta da Caixa é interpretada, inclusive na Dupla Sena', () => {
 test('nome público esconde o sobrenome', () => {
   assert.equal(nomePublico('Ana Paula Souza'), 'Ana S.');
   assert.equal(nomePublico('Zé'), 'Zé');
+  assert.equal(nomePublico('Bia 🌻'), 'Bia', 'emoji não é sobrenome, e metade dele vira um sinal quebrado');
+  assert.equal(nomePublico('João da Silva (primo)'), 'João S.');
+  assert.equal(nomePublico('Íris ângelo'), 'Íris Â.');
+});
+
+test('contagem até o evento usa a palavra certa em cada distância', () => {
+  const agora = Date.parse('2026-12-24T13:26:00-03:00');
+  const em = (segundos: number) => falta(new Date(agora + segundos * 1000), agora);
+  assert.deepEqual([-60, 30, 60, 150, 3600, 7300, 49 * 3600].map(em),
+    ['já passou', 'falta menos de 1 minuto', 'falta 1 minuto', 'faltam 2 minutos', 'falta 1 hora', 'faltam 2 horas', 'faltam 2 dias']);
+  const ate = (d: string) => falta(`${d}:00-03:00`, agora);
+  assert.deepEqual(['2027-01-02T12:00', '2027-01-02T18:00', '2027-01-02T23:59'].map(ate), Array(3).fill('faltam 9 dias'), 'no mesmo dia, o mesmo número');
 });
 
 test('API aberta passa pelas mesmas regras e identifica a fonte', () => {
@@ -156,4 +169,11 @@ test('resultados: a Caixa fora do ar não atrasa cada consulta, e erro de uma lo
   assert.deepEqual([(await buscar(l))?.fonte, (await buscar(l, 10))?.concurso], ['caixa', 10]);
   assert.equal(await buscar(l, 11), null, 'as duas fontes responderam outro concurso');
   assert.throws(() => interpretar(l, { ...mega, numero: undefined }), /concurso/);
+});
+
+test('Mega da Virada sai sozinha pela data, com o ano que termina', () => {
+  assert.equal(megaDaVirada('megasena', '2026-12-31'), 'Mega da Virada 2026');
+  assert.equal(megaDaVirada('megasena', '2027-01-01'), 'Mega da Virada 2026');
+  assert.equal(megaDaVirada('megasena', '2027-01-02'), null);
+  assert.equal(megaDaVirada('quina', '2026-12-31'), null);
 });

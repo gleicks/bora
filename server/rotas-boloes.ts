@@ -1,12 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { IDS_LOTERIAS, LOTERIAS, precoJogo, validarJogo, validarSorteio, type JogoEntrada, type LoteriaId } from '../shared/loterias.ts';
+import { IDS_LOTERIAS, LOTERIAS, megaDaVirada, precoJogo, validarJogo, validarSorteio, type JogoEntrada, type LoteriaId } from '../shared/loterias.ts';
 import { acessar, exigirGestao, type Alvo } from './acesso.ts';
 import { enviarArquivo, gravarArquivo } from './arquivos.ts';
 import { exigirLogin, novoToken } from './auth.ts';
+import { gravarResultado } from './apurar.ts';
+import { avisar, avisarCada } from './avisos.ts';
 import { carregarBolao, nomePublico, registrar, type Resultado } from './boloes.ts';
 import type { BuscarCaixa } from './caixa.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado, validar } from './erros.ts';
+import { dataHora as dataHoraCurta } from './eventos.ts';
 import { limparDeFora } from './pelo-link.ts';
 import { camposPix, idUuid, pix, texto, type CorpoPix } from './rotas-turmas.ts';
 
@@ -30,7 +33,6 @@ type Id = { Params: { id: string } };
 
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
 const quando = (d: Date | string) => new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
-const ORIGEM: Record<Resultado['fonte'], string> = { caixa: ', consultado na Caixa', aberta: ', consultado na API aberta Loterias Caixa', manual: ', digitado à mão' };
 const MAX_COMPROVANTES = 10;
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
@@ -51,9 +53,15 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
   const jaSorteou = (b: Linha) => new Date(b.sorteio_em).getTime() <= Date.now();
   /** Texto do histórico que denuncia o que foi feito quando o resultado já podia ser conhecido. */
   const marcaTardia = (b: Linha) => (jaSorteou(b) ? ', depois do horário do sorteio' : '');
-  const exigirDatas = (c: CorpoBolao) => {
+  const exigirDatas = (c: Pick<CorpoBolao, 'pagarAte' | 'sorteioEm'>) => {
     if (new Date(c.pagarAte) > new Date(c.sorteioEm)) throw new Aviso('O prazo de pagamento precisa terminar antes do sorteio.');
   };
+  /** Grava todos de uma vez, cada um com o seu link. */
+  const incluir = (q: Consulta, bolaoId: string, pessoas: Linha[], cotas: number) => q('INSERT INTO participacoes (bolao_id, pessoa_id, token, cotas) SELECT $1, x.id, x.token, $4 FROM unnest($2::uuid[], $3::text[]) AS x(id, token)',
+    [bolaoId, pessoas.map((p) => p.id), pessoas.map(novoToken), cotas]);
+  const chamar = (q: Consulta, b: Linha, pessoas: { id: string; cotas: number }[], menos: string) => avisarCada(q, pessoas.map((p) => ({
+    pessoaId: p.id, chave: `bolao:${b.id}`, texto: `Você está no bolão com ${plural(p.cotas, 'cota', 'cotas')}: ${reais(p.cotas * b.valor_cota)}. Pague até ${dataHoraCurta(b.pagar_ate)}.`,
+  })), { bolao: b.id, titulo: b.titulo }, menos);
   async function completo(q: Consulta, id: string) {
     const b = await carregarBolao(q, id);
     if (!b) throw naoEncontrado('Bolão');
@@ -70,11 +78,24 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
 
   const params = { type: 'object', properties: { loteria: { enum: IDS_LOTERIAS }, concurso: { type: 'string', pattern: '^[1-9][0-9]{0,4}$' } } };
 
+  /** O que a conta pagou e recebeu de volta em cada ano, somando os bolões de todas as turmas. */
+  app.get('/api/boloes/conta', async (req) => ({
+    anos: (await db.q(`SELECT extract(year FROM b.sorteio_em AT TIME ZONE 'America/Sao_Paulo')::int AS ano, count(*) AS boloes, sum(x.cotas * b.valor_cota) AS pago,
+        sum(CASE WHEN x.premio_pago_em IS NOT NULL THEN x.cotas * floor(b.premio::numeric / nullif(t.cotas, 0)) ELSE 0 END)::bigint AS recebido,
+        sum(CASE WHEN x.premio_pago_em IS NULL AND b.premio > 0 THEN x.cotas * floor(b.premio::numeric / nullif(t.cotas, 0)) ELSE 0 END)::bigint AS "aReceber"
+      FROM participacoes x JOIN pessoas p ON p.id = x.pessoa_id JOIN boloes b ON b.id = x.bolao_id
+        JOIN LATERAL (SELECT sum(o.cotas) AS cotas FROM participacoes o WHERE o.bolao_id = b.id AND o.pagamento = 'pago') t ON true
+      WHERE p.usuario_id = $1 AND x.pagamento = 'pago' AND b.status <> 'cancelado' GROUP BY 1 ORDER BY 1 DESC`, [req.usuario.id])) as unknown as { ano: number; boloes: number; pago: number; recebido: number; aReceber: number }[],
+  }));
+
   /** Último resultado de cada loteria. Quem não respondeu vem como null, sem derrubar as outras. */
   app.get('/api/loterias', () => Promise.all(IDS_LOTERIAS.map(async (loteria) => ({ loteria, resultado: await buscar(LOTERIAS[loteria]) }))));
 
   app.get<{ Params: { loteria: LoteriaId } }>('/api/loterias/:loteria/proximo', { schema: { params } },
-    async (req) => ({ proximo: (await buscar(LOTERIAS[req.params.loteria]))?.proximo ?? null }));
+    async (req) => {
+      const proximo = (await buscar(LOTERIAS[req.params.loteria]))?.proximo ?? null;
+      return { proximo: proximo && { ...proximo, especial: megaDaVirada(req.params.loteria, proximo.data) } };
+    });
 
   const umResultado = async (loteria: LoteriaId, concurso?: number) => {
     const resultado = await buscar(LOTERIAS[loteria], concurso);
@@ -92,15 +113,48 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     const a = await acessar(db, req.usuario.id, { turma: req.params.id });
     return db.turma(a.turmaId, async (q) => {
       const [b] = await q(`INSERT INTO boloes (turma_id, token, titulo, loteria, concurso, sorteio_em, pagar_ate, valor_cota, outros_custos, recado, organizador_id, pix_tipo, pix_chave, pix_titular, pix_cidade)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
         [a.turmaId, novoToken(), c.titulo.trim(), c.loteria, c.concurso ?? null, c.sorteioEm, c.pagarAte, c.valorCota, c.outrosCustos ?? 0, c.recado?.trim() ?? '', req.usuario.id, ...pix(c)]);
       await registrar(q, b!.id, req.usuario.nome, `Criou o bolão com cota de ${reais(c.valorCota)}.`);
       if (c.incluirTodos) {
         const pessoas = await q('SELECT id FROM pessoas WHERE ativo');
-        for (const p of pessoas) await q('INSERT INTO participacoes (bolao_id, pessoa_id, token, cotas) VALUES ($1, $2, $3, 1)', [b!.id, p.id, novoToken()]);
+        await incluir(q, b!.id, pessoas, 1);
         if (pessoas.length) await registrar(q, b!.id, req.usuario.nome, `Incluiu ${plural(pessoas.length, 'participante', 'participantes')} com 1 cota cada.`);
+        await chamar(q, b!, pessoas.map((p) => ({ id: p.id, cotas: 1 })), req.usuario.id);
       }
       return { id: b!.id };
+    });
+  });
+
+  /** Outro bolão da mesma loteria, com as mesmas pessoas e cotas. Pagamentos, bilhetes e resultado não passam. */
+  app.post<Id & { Body: { titulo: string; concurso?: number | null; sorteioEm: string; pagarAte: string; jogos: boolean } }>('/api/boloes/:id/repetir', {
+    schema: {
+      params: idUuid,
+      body: {
+        type: 'object', required: ['titulo', 'sorteioEm', 'pagarAte', 'jogos'], additionalProperties: false,
+        properties: { titulo: texto(80, 1), concurso: { ...inteiro(1, 99999), nullable: true }, sorteioEm: dataHora, pagarAte: dataHora, jogos: { type: 'boolean' } },
+      },
+    },
+  }, async (req) => {
+    const c = req.body;
+    exigirDatas(c);
+    if (new Date(c.sorteioEm) < new Date()) throw new Aviso('Escolha a data de um sorteio que ainda não aconteceu.');
+    const a = exigirGestao(await acessar(db, req.usuario.id, { bolao: req.params.id }));
+    return db.turma(a.turmaId, async (q) => {
+      const antigo = await travar(q, req.params.id);
+      const [b] = await q(`INSERT INTO boloes (turma_id, token, titulo, loteria, concurso, sorteio_em, pagar_ate, valor_cota, outros_custos, recado, organizador_id, pix_tipo, pix_chave, pix_titular, pix_cidade)
+        SELECT turma_id, $2, $3, loteria, $4, $5, $6, valor_cota, outros_custos, recado, $7, pix_tipo, pix_chave, pix_titular, pix_cidade FROM boloes WHERE id = $1 RETURNING *`,
+        [antigo.id, novoToken(), c.titulo.trim(), c.concurso ?? null, c.sorteioEm, c.pagarAte, req.usuario.id]);
+      const pessoas = await q('SELECT x.pessoa_id AS id, x.cotas FROM participacoes x JOIN pessoas p ON p.id = x.pessoa_id WHERE x.bolao_id = $1 AND (p.ativo OR p.usuario_id IS NOT NULL)', [antigo.id]);
+      await q('INSERT INTO participacoes (bolao_id, pessoa_id, token, cotas) SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::integer[])', [b!.id, pessoas.map((p) => p.id), pessoas.map(novoToken), pessoas.map((p) => p.cotas)]);
+      const l = LOTERIAS[antigo.loteria as LoteriaId];
+      const jogos = c.jogos ? await q('SELECT dezenas, extra FROM jogos WHERE bolao_id = $1 ORDER BY ordem', [antigo.id]) : [];
+      // O preço é o de hoje, e não o do bolão antigo.
+      if (jogos.length) await q(`INSERT INTO jogos (bolao_id, dezenas, extra, preco) SELECT $1, x.dezenas::integer[], x.extra, x.preco FROM unnest($2::text[], $3::text[], $4::integer[]) WITH ORDINALITY AS x(dezenas, extra, preco, n) ORDER BY x.n`,
+        [b!.id, jogos.map((j) => `{${j.dezenas}}`), jogos.map((j) => j.extra), jogos.map((j) => precoJogo(l, j.dezenas.length, j.extra))]);
+      await registrar(q, b!.id, req.usuario.nome, `Criou o bolão a partir de "${antigo.titulo}", com ${plural(pessoas.length, 'participante', 'participantes')}${jogos.length ? ` e ${plural(jogos.length, 'jogo', 'jogos')}` : ''}. Cota de ${reais(antigo.valor_cota)}.`);
+      await chamar(q, b!, pessoas as unknown as { id: string; cotas: number }[], req.usuario.id);
+      return { id: b!.id as string };
     });
   });
 
@@ -198,6 +252,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       const b = await travar(q, req.params.id, ['aberto', 'fechado']);
       await q(`UPDATE boloes SET status = 'cancelado' WHERE id = $1`, [b.id]);
       await registrar(q, b.id, req.usuario.nome, `Cancelou o bolão. Motivo: ${req.body.motivo.trim()}`);
+      await avisar(q, (await q('SELECT pessoa_id FROM participacoes WHERE bolao_id = $1', [b.id])).map((p) => p.pessoa_id), { bolao: b.id, chave: `cancelado:${b.id}`, titulo: b.titulo, texto: `O bolão foi cancelado. Motivo: ${req.body.motivo.trim()}` }, req.usuario.id);
     });
   });
 
@@ -227,8 +282,9 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       const pessoas = await q(`SELECT id, nome FROM pessoas WHERE id = ANY($1::uuid[])
         AND id NOT IN (SELECT pessoa_id FROM participacoes WHERE bolao_id = $2)`, [req.body.pessoaIds, b.id]);
       if (!pessoas.length) throw new Aviso('Estas pessoas já estão no bolão.', 409);
-      for (const p of pessoas) await q('INSERT INTO participacoes (bolao_id, pessoa_id, token, cotas) VALUES ($1, $2, $3, $4)', [b.id, p.id, novoToken(), req.body.cotas]);
+      await incluir(q, b.id, pessoas, req.body.cotas);
       await registrar(q, b.id, req.usuario.nome, `Incluiu ${pessoas.map((p) => nomePublico(p.nome)).join(', ')} com ${plural(req.body.cotas, 'cota', 'cotas')}${pessoas.length > 1 ? ' cada' : ''}.`);
+      await chamar(q, b, pessoas.map((p) => ({ id: p.id, cotas: req.body.cotas })), req.usuario.id);
     });
   });
 
@@ -273,15 +329,20 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     return alterar(req, { participacao: req.params.id }, async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, ['aberto']);
       const valor = reais(p.cotas * bolao.valor_cota);
+      const contar = (chave: string, texto: string) => avisar(q, [p.pessoa_id], { bolao: bolao.id, chave: `${chave}:${p.id}:${Date.now()}`, titulo: bolao.titulo, texto }, req.usuario.id);
       if (acao === 'confirmar') {
         if (p.pagamento === 'pago') return;
+        // Quem pagou pode ter mandado o comprovante só pelo WhatsApp. O histórico conta que ele não está aqui.
+        const [anexo] = await q('SELECT 1 FROM arquivos WHERE participacao_id = $1 LIMIT 1', [p.id]);
         await q(`UPDATE participacoes SET pagamento = 'pago', pago_em = now(), motivo_recusa = '' WHERE id = $1`, [p.id]);
-        await registrar(q, bolao.id, req.usuario.nome, `Confirmou o pagamento de ${nome}, ${valor}${marcaTardia(bolao)}.`);
+        await registrar(q, bolao.id, req.usuario.nome, `Confirmou o pagamento de ${nome}, ${valor}${anexo ? '' : ', sem comprovante no BORA'}${marcaTardia(bolao)}.`);
+        await contar('pago', `O seu pagamento de ${valor} foi confirmado.`);
       } else if (acao === 'recusar') {
         if (p.pagamento !== 'em_analise') throw new Aviso('Não há comprovante aguardando conferência.', 409);
         if (!motivo) throw new Aviso('Escreva o motivo, para a pessoa saber o que corrigir.');
         await q(`UPDATE participacoes SET pagamento = 'pendente', motivo_recusa = $2 WHERE id = $1`, [p.id, motivo]);
         await registrar(q, bolao.id, req.usuario.nome, `Pediu um novo comprovante a ${nome}.`);
+        await contar('recusado', `O comprovante não foi aceito: ${motivo}`);
       } else {
         if (p.pagamento !== 'pago') throw new Aviso('Este pagamento não está confirmado.', 409);
         await q(`UPDATE participacoes SET pagamento = 'pendente', pago_em = NULL WHERE id = $1`, [p.id]);
@@ -335,18 +396,18 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       const b = await travar(q, req.params.id, ['aberto']);
       const l = LOTERIAS[b.loteria as LoteriaId];
       const depois = jaSorteou(b);
-      for (const [i, entrada] of req.body.jogos.entries()) {
-        const jogo = validar(() => {
-          try {
-            return validarJogo(l, entrada);
-          } catch (e) {
-            throw req.body.jogos.length > 1 ? new Error(`Jogo ${i + 1}: ${(e as Error).message}`) : e;
-          }
-        });
-        await q('INSERT INTO jogos (bolao_id, dezenas, extra, preco, apos_sorteio) VALUES ($1, $2, $3, $4, $5)',
-          [b.id, jogo.dezenas, jogo.extra, precoJogo(l, jogo.dezenas.length, jogo.extra), depois]);
-      }
-      await registrar(q, b.id, req.usuario.nome, `Registrou ${plural(req.body.jogos.length, 'jogo', 'jogos')}${depois ? ', depois do horário do sorteio' : ''}.`);
+      const jogos = req.body.jogos.map((entrada, i) => validar(() => {
+        try {
+          return validarJogo(l, entrada);
+        } catch (e) {
+          throw req.body.jogos.length > 1 ? new Error(`Jogo ${i + 1}: ${(e as Error).message}`) : e;
+        }
+      }));
+      // Os jogos podem ter tamanhos diferentes, e uma matriz não aceita linhas desiguais: as dezenas vão como texto.
+      await q(`INSERT INTO jogos (bolao_id, dezenas, extra, preco, apos_sorteio)
+        SELECT $1, x.dezenas::integer[], x.extra, x.preco, $5 FROM unnest($2::text[], $3::text[], $4::integer[]) WITH ORDINALITY AS x(dezenas, extra, preco, n) ORDER BY x.n`,
+        [b.id, jogos.map((j) => `{${j.dezenas}}`), jogos.map((j) => j.extra), jogos.map((j) => precoJogo(l, j.dezenas.length, j.extra)), depois]);
+      await registrar(q, b.id, req.usuario.nome, `Registrou ${plural(jogos.length, 'jogo', 'jogos')}${depois ? ', depois do horário do sorteio' : ''}.`);
     });
   });
 
@@ -430,9 +491,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       if ((await q('SELECT 1 FROM participacoes WHERE bolao_id = $1 AND premio_pago_em IS NOT NULL LIMIT 1', [b.id])).length) {
         throw new Aviso('O prêmio já começou a ser pago. O resultado não pode mais mudar.', 409);
       }
-      await q(`UPDATE boloes SET status = 'apurado', resultado = $2 WHERE id = $1`, [b.id, JSON.stringify(resultado)]);
-      const numeros = [resultado.dezenas, resultado.dezenas2].filter(Boolean).map((d) => d!.join(' ')).join(' e ');
-      await registrar(q, b.id, req.usuario.nome, `${b.resultado ? 'Corrigiu' : 'Registrou'} o resultado: ${numeros}${ORIGEM[resultado.fonte]}.`);
+      await gravarResultado(q, b, resultado, req.usuario.nome, req.usuario.id);
     });
   });
 

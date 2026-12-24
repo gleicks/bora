@@ -2,6 +2,36 @@
 
 A regra para mudar o número está no [README](README.md#versões). Enquanto for 0.x, o BORA está em desenvolvimento.
 
+## 0.5.0 (24/12/2026)
+
+- **Aprovar sem comprovante**: quem organiza aprova com um toque quem pagou e mandou o comprovante só pelo WhatsApp. Vale para bolões, para a divisão dos gastos e para a vaquinha. O histórico diz que não havia comprovante no BORA, e dá para desfazer.
+- **Avisos**: quem tem conta fica sabendo de convite, mudança de data, prazo, véspera, pagamento e resultado, na página **Avisos** e, se quiser, na tela do celular ou do computador.
+- **Enquete de data**: a turma vota antes de marcar, por um link que serve também para quem não tem conta.
+- **O que falta pagar**: tudo o que a pessoa deve, de todas as turmas, em uma página.
+- **Bolões**: o resultado chega sozinho. Dá para repetir um bolão, conferir um jogo avulso e ver quanto você pagou e recebeu em cada ano. O atalho da Mega da Virada não depende mais de data escrita no programa.
+- **Churrasco**: a lista de compras vira itens para cada um levar, e os preços mostram quanto vai custar por adulto.
+- **Almoço**: avisa o que falta no cardápio, mostra o que cada prato contém e de quem é a vez de receber em casa.
+- **Amigo secreto**: recados sem nome, grupos que não se tiram e pares diferentes dos da última vez.
+- **Aniversário**: um presente pode ser dividido entre várias pessoas. A vaquinha ganhou cartão com as mensagens da turma, compras com foto e quanto sobrou.
+- **Games**: vagas com fila de espera, divisão da quadra ou da pizza, sorteio de times, placar e classificação.
+- **Gastos**: cada um pode levar a foto da nota.
+- **Android**: recebe o comprovante pelo **Compartilhar** do banco, avisa na tela sem passar pelo Google e mostra o próximo evento na tela inicial.
+- **Conta**: baixar os próprios dados e apagar a conta. O dono do servidor pode bloquear alguém sem apagar nada.
+- Segurança: dez senhas erradas travam novas tentativas naquela conta por 15 minutos, sem prender o navegador em que a pessoa já entrou.
+- Segurança: ligar a conta Google pede a senha, e as senhas passam a ser guardadas com mais proteção no próximo acesso de cada um.
+- Segurança: o aniversariante que administra a turma não descobre mais a vaquinha pelas mensagens de recusa.
+- Segurança: a conta criada por um convite não herda mais a entrada que outra pessoa pediu com o mesmo e-mail.
+- Segurança: trocar a senha também cancela o link de senha que estava em aberto.
+- Segurança: um `PROXIES` errado impede o servidor de ligar, em vez de juntar todo mundo em um só limite de tentativas.
+- Corrigido: no amigo secreto com muitas restrições, quase sempre quem você tirou também tirava você.
+- Corrigido: se o banco caísse no meio de um pedido, o servidor inteiro desligava. Agora só aquele pedido falha.
+- Corrigido: um jogo encerrado e reaberto volta com as datas e as respostas que tinha, e a data com local próprio não some quando a regra muda.
+- Corrigido: a tela podia voltar para a resposta anterior logo depois de uma mudança, com a internet lenta.
+- Corrigido: trocar o aniversariante apagava o nome e a data já digitados.
+- Corrigido: dois eventos do mesmo dia podiam dizer que faltava um número diferente de dias.
+- Criar eventos, bolões e jogos com muita gente faz bem menos idas ao banco, e sortear entre 200 pessoas caiu de 270 ms para 1 ms.
+- Antes de atualizar, faça um backup. Para voltar à 0.4.0, será preciso restaurar essa cópia.
+
 ## 0.4.0 (24/12/2026)
 
 - **Entrar pelo link**: o botão **Compartilhar** do bolão, do evento e do jogo gera um link só para todos. Quem é da turma entra com um toque. Quem é de fora informa nome e WhatsApp e participa só daquele evento.

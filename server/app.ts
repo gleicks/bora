@@ -14,16 +14,20 @@ import { buscarResultado, comMemoria, type BuscarCaixa } from './caixa.ts';
 import type { Banco } from './db.ts';
 import { rotasDuasEtapas } from './duas-etapas.ts';
 import { criarRegistro } from './registro.ts';
+import { rotasAvisos } from './avisos.ts';
 import { rotasBoloes } from './rotas-boloes.ts';
 import { rotasCampanhas } from './rotas-campanhas.ts';
 import type { ConfigGoogle } from './google.ts';
+import { rotasEnquetes } from './rotas-enquetes.ts';
 import { rotasContas } from './rotas-contas.ts';
+import { rotasMinhaConta } from './rotas-minha-conta.ts';
 import { rotasConvidados } from './rotas-convidados.ts';
 import { rotasConvites } from './rotas-convites.ts';
 import { rotasEventos } from './rotas-eventos.ts';
 import { rotasPublicas } from './rotas-publicas.ts';
 import { rotasEntrada } from './rotas-entrada.ts';
 import { rotasTurmas } from './rotas-turmas.ts';
+import { criarTentativas, type Tentativas } from './tentativas.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -31,6 +35,8 @@ declare module 'fastify' {
     rotas: string[];
     /** Nome do cookie de sessão. Com HTTPS, o prefixo __Host- impede que outro subdomínio o substitua. */
     cookieSessao: string;
+    /** Senhas erradas de cada conta. */
+    tentativas: Tentativas;
   }
 }
 
@@ -51,6 +57,12 @@ export interface Opcoes {
   dist?: string;
 }
 
+/** Quantos proxies existem na frente. Com um valor errado, todas as pessoas pareceriam vir do mesmo endereço e dividiriam um só limite de tentativas de senha. */
+export function lerProxies(texto: string): number {
+  if (!/^\d$/.test(texto.trim())) throw new Error(`PROXIES tem "${texto}", mas precisa ser um número de 0 a 9.`);
+  return Number(texto);
+}
+
 export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', modo === 'publico'), seguro = false, proxies = 0, buscar = comMemoria(buscarResultado), google = null, log = false, dist = fileURLToPath(new URL('../dist/', import.meta.url)) }: Opcoes) {
   const app = Fastify({
     logger: log ? { level: 'warn' } : false,
@@ -65,6 +77,7 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
   const rotas: string[] = [];
   app.decorate('rotas', rotas);
   app.decorate('cookieSessao', seguro ? '__Host-sessao' : 'sessao');
+  app.decorate('tentativas', criarTentativas());
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) if (m !== 'HEAD' && r.url.startsWith('/api/')) rotas.push(`${m} ${r.url}`);
   });
@@ -107,12 +120,15 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
   app.setErrorHandler(async (erro: any, req, reply) => {
     const status = erro.status ?? erro.statusCode ?? 500;
     if (erro.validation) return reply.code(400).send({ erro: 'Confira os campos preenchidos.', detalhe: erro.message });
-    if (erro.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ erro: 'O arquivo passa de 6 MB. Envie uma versão menor.' });
+    if (erro.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ erro: TIPOS_ARQUIVO.includes(req.headers['content-type'] ?? '') ? 'O arquivo passa de 6 MB. Envie uma versão menor.' : 'O texto enviado é grande demais. Envie em partes menores.' });
     if (erro.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') return reply.code(415).send({ erro: 'Envie uma foto (JPG, PNG ou WebP) ou um PDF.' });
+    if (status < 500 && String(erro.code).startsWith('FST_')) return reply.code(status).send({ erro: 'O pedido chegou incompleto. Atualize a página e tente de novo.' });
     // Caractere nulo: o PostgreSQL recusa, e o engano é de quem enviou.
     if (erro.code === '22021' || erro.code === '22P05') return reply.code(400).send({ erro: 'O texto tem um caractere inválido. Apague e digite de novo.' });
     if (status >= 500 && !erro.status) {
       const { codigo, ...tecnico } = registro.anotar(`${req.method} ${req.routeOptions.url ?? '?'}`, erro);
+      // Registro repetido ou espera cruzada no banco: dois pedidos mudaram a mesma coisa ao mesmo tempo, e repetir resolve.
+      if (erro.code === '23505' || erro.code === '40P01') return reply.code(409).send({ erro: 'Isto acabou de mudar em outra tela. Atualize a página e tente de novo.' });
       // O caminho dos arquivos e a mensagem do banco ajudam quem ataca. Só o dono do servidor recebe; os outros passam o código a ele.
       const dono = modo === 'privado' && (await lerSessao(db, req).catch(() => undefined))?.dono_servidor;
       return reply.code(500).send({ erro: 'Algo falhou no servidor. Tente de novo em instantes.', codigo, ...(dono ? { tecnico } : {}) });
@@ -131,12 +147,15 @@ export async function criarApp({ db, modo = 'privado', modulos = lerModulos('', 
     return registro.listar();
   });
   await app.register(rotasContas, { db, modo, seguro, google });
+  await app.register(rotasMinhaConta, { db, seguro });
+  await app.register(rotasAvisos, { db });
   await app.register(rotasTurmas, { db, modo, modulos });
   await app.register(rotasConvites, { db, modo, modulos, seguro });
   await app.register(rotasEventos, { db, modulos });
   await app.register(rotasCampanhas, { db, modulos });
   await app.register(rotasConvidados, { db, modulos });
   await app.register(rotasEntrada, { db, modo, modulos });
+  await app.register(rotasEnquetes, { db });
   // Desligado, o módulo Bolões não tem nem rotas nem links.
   if (modulos.includes('boloes')) {
     await app.register(rotasBoloes, { db, buscar });

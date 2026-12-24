@@ -111,8 +111,8 @@ test('contas: fecha com transferências, trava, quem recebe confirma e só reabr
   await ok(dono, 'POST', `/api/pagamentos/${pg}`, { acao: 'desfazer' });
   e = await ok(dono, 'POST', `/api/eventos/${id}/contas`, { fechar: false });
   assert.equal(e.pagamentos.length, 0);
-  await recusa(409, /eventos/, dono, 'DELETE', `/api/pessoas/${t.p.Beto}`);
-  await recusa(409, /eventos/, dono, 'DELETE', `/api/turmas/${t.id}`);
+  await recusa(409, /registros/, dono, 'DELETE', `/api/pessoas/${t.p.Beto}`);
+  await recusa(409, /registros/, dono, 'DELETE', `/api/turmas/${t.id}`);
 });
 
 test('almoço: restrição alimentar exige consentimento e só o organizador vê de quem é', async () => {
@@ -265,6 +265,33 @@ test('RPG: oito sessões sempre criadas, e mudar uma não afeta as outras', asyn
   assert.ok(marcadas(k).every((s: any) => s.presencas.length === 1));
   k = await ok(dono, 'POST', `/api/campanhas/${id}/situacao`, { status: 'encerrada' });
   assert.equal(marcadas(k).length, 0);
+});
+
+test('jogo encerrado e reaberto volta com as mesmas datas e respostas', async () => {
+  const t = await turmaCom('Ana Prado', 'Beto Reis');
+  const criar = async (corpo: object) => ok(dono, 'GET', `/api/campanhas/${(await ok(dono, 'POST', `/api/turmas/${t.id}/campanhas`, { nome: 'Mina', jogo: 'rpg', mestreId: t.p.Ana, inicio: daqui(24), jogadorIds: [t.p.Beto], ...corpo })).id}`);
+  const situacao = (k: any, status: string) => ok(dono, 'POST', `/api/campanhas/${k.id}/situacao`, { status });
+  const marcadas = (k: any) => k.sessoes.filter((s: any) => s.status === 'marcado').map((s: any) => s.em);
+  const k = await criar({ frequencia: 'semanal' });
+  const [, s2, s3] = k.sessoes;
+  const beto = k.jogadores.find((j: any) => !j.mestre).token;
+  await ok('', 'POST', `/api/publico/jogador/${beto}/sessoes/${s3.id}/presenca`, { resposta: 'vou' });
+  await ok(dono, 'POST', `/api/eventos/${s2.id}/situacao`, { status: 'cancelado', motivo: 'Viagem' });
+  const antes = marcadas(await ok(dono, 'GET', `/api/campanhas/${k.id}`));
+  assert.equal(antes.length, 8);
+  // Duas vezes: a que voltou precisa conseguir voltar de novo.
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(marcadas(await situacao(k, 'encerrada')), []);
+    const depois = await situacao(k, 'ativa');
+    assert.deepEqual(marcadas(depois), antes);
+    const sessao = (s: any) => depois.sessoes.find((x: any) => x.id === s.id);
+    assert.equal(sessao(s3).presencas.find((p: any) => p.nome === 'Beto Reis').resposta, 'vou');
+    assert.equal(sessao(s2).status, 'cancelado', 'a que alguém cancelou continua cancelada');
+  }
+
+  const avulso = await criar({ frequencia: 'avulsa' });
+  await situacao(avulso, 'encerrada');
+  assert.deepEqual(marcadas(await situacao(avulso, 'ativa')), marcadas(avulso), 'sem repetição, a data combinada também volta');
 });
 
 test('Games: em outros jogos, quem organiza também joga, e as mensagens usam as palavras do jogo', async () => {

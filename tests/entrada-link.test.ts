@@ -264,3 +264,36 @@ test('pedido com conta existente, recusa e convite no meio do caminho', async ()
   assert.equal(nela.minhaPessoaId, pessoaId, 'o convite aproveita o cadastro que pediu');
   assert.equal((await ok(dono, 'GET', `/api/turmas/${turma}`)).pedidos.length, 0);
 });
+
+test('conta criada por convite não herda o pedido que outra pessoa fez com o mesmo e-mail', async () => {
+  const pedir = async (turma: string, conta: object) => {
+    const link = chave(await entrar('bolao', (await bolao(turma, true)).token));
+    await ok('', 'POST', `/api/publico/pessoal/participacao/${link}/turma`, conta);
+    return link;
+  };
+  const pelaConvite = async (turma: string, conta: object) => {
+    const { token } = await ok(dono, 'POST', `/api/turmas/${turma}/convites`, {});
+    const r = await chamar('', 'POST', `/api/publico/convite/${token}/conta`, conta);
+    assert.equal(r.status, 200, JSON.stringify(r.corpo));
+    return ok(r.cookie, 'GET', '/api/inicio');
+  };
+  const turma = await novaTurma();
+  const conta = (nome: string) => ({ nome, email: `${nome.toLowerCase()}@exemplo.com`, senha: `senha-de-${nome}-1` });
+  const pedidos = async () => (await ok(dono, 'GET', `/api/turmas/${turma}`)).pedidos.map((p: any) => p.email);
+
+  // Com um convite para outra turma e o e-mail dela, um estranho entraria na turma que ela pediu assim que o administrador aprovasse.
+  await pedir(turma, conta('Lia'));
+  await pelaConvite(await novaTurma(), { ...conta('Lia'), senha: 'senha-do-estranho' });
+  assert.deepEqual(await pedidos(), [], 'o pedido não passa para a conta do estranho');
+
+  // Com um convite para a mesma turma, ele receberia a participação e o histórico dela.
+  const dela = await pedir(turma, conta('Eva'));
+  const estranho = await pelaConvite(turma, { ...conta('Eva'), senha: 'senha-do-estranho' });
+  assert.ok(estranho.boloes.every((b: any) => b.meuToken !== dela), 'nem a participação dela');
+
+  // Com a mesma senha é a mesma pessoa: o convite vale como aprovação, e o histórico continua.
+  const dele = await pedir(turma, conta('Rui'));
+  const rui = await pelaConvite(turma, conta('Rui'));
+  assert.ok(rui.boloes.some((b: any) => b.meuToken === dele));
+  assert.deepEqual(await pedidos(), []);
+});

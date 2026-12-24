@@ -8,7 +8,7 @@ import { registrar } from './boloes.ts';
 import type { Banco, Consulta } from './db.ts';
 import { Aviso, validar } from './erros.ts';
 import { listarEventos } from './eventos.ts';
-import { emEventos } from './presenca.ts';
+import { temRegistros } from './presenca.ts';
 import { PIN_MAXIMO } from './sorteio.ts';
 
 /** Campo obrigatório precisa ter algo além de espaços. */
@@ -71,6 +71,10 @@ export async function exigirVaga(q: Consulta, modo: Modo, turmaId: string, novas
 async function cancelarConvites(q: Consulta, pessoaId: string, administrava: boolean) {
   await q('DELETE FROM convites WHERE $2::boolean OR pessoa_id IS NULL OR pessoa_id = $1', [pessoaId, administrava]);
 }
+
+/** Vagos de propósito: dizer que o registro é um evento contaria ao aniversariante que existe uma vaquinha que ele não vê. */
+const TEM_REGISTROS = 'Esta pessoa já tem registros na turma, como respostas, votos ou pagamentos. Desative o contato para manter o histórico.';
+const TEM_REGISTROS_TURMA = 'Esta turma já tem registros e não pode ser excluída. Se não vai mais usá-la, saia dela.';
 
 /** Uma turma nunca fica sem administrador. */
 async function exigirOutroAdmin(q: Consulta, turmaId: string, pessoaId: string) {
@@ -164,6 +168,10 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
         campanhas: modulos.includes('games') ? await q(`SELECT k.id, k.nome, k.jogo, k.sistema, k.status, ${LINK_DO_JOGO}, (SELECT me.nome FROM pessoas me WHERE me.id = k.mestre_id) AS mestre, j.token AS "meuToken", ($1::boolean OR k.organizador_id = $2 OR k.mestre_id = $3) AS gere,
             (SELECT count(*) FROM campanha_jogadores x WHERE x.campanha_id = k.id) AS jogadores
           FROM campanhas k LEFT JOIN campanha_jogadores j ON j.campanha_id = k.id AND j.pessoa_id = $3 ORDER BY k.status, lower(k.nome)`, [a.admin, req.usuario.id, a.pessoaId]) : [],
+        /** As abertas e as que terminaram há pouco tempo. */
+        enquetes: await q(`SELECT x.token, x.titulo, x.encerrada_em IS NOT NULL AS encerrada, x.escolhida, (SELECT count(*) FROM enquete_votantes v WHERE v.enquete_id = x.id) AS votos,
+            EXISTS (SELECT 1 FROM enquete_votantes v WHERE v.enquete_id = x.id AND v.pessoa_id = $1) AS votei
+          FROM enquetes x WHERE x.encerrada_em IS NULL OR x.encerrada_em > now() - interval '30 days' ORDER BY x.encerrada_em IS NOT NULL, x.criado_em DESC`, [a.pessoaId]),
         convites: a.admin ? await q(`SELECT c.id, c.convidado_por AS "convidadoPor", c.expira_em AS "expiraEm", p.nome AS para
           FROM convites c LEFT JOIN pessoas p ON p.id = c.pessoa_id WHERE c.expira_em > now() ORDER BY c.criado_em DESC`) : [],
       };
@@ -192,7 +200,7 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
     await db.turma(a.turmaId, async (q) => {
       const [t] = await q('SELECT criador_id, EXISTS (SELECT 1 FROM pessoas p WHERE p.usuario_id = criador_id) AS presente FROM turmas FOR UPDATE');
       if (t!.criador_id !== req.usuario.id && t!.presente) throw new Aviso('Só quem criou a turma pode excluí-la.', 403);
-      if ((await q('SELECT 1 FROM boloes UNION ALL SELECT 1 FROM eventos UNION ALL SELECT 1 FROM campanhas LIMIT 1')).length) throw new Aviso('Esta turma tem eventos registrados e não pode ser excluída.', 409);
+      if ((await q('SELECT 1 FROM boloes UNION ALL SELECT 1 FROM eventos UNION ALL SELECT 1 FROM campanhas LIMIT 1')).length) throw new Aviso(TEM_REGISTROS_TURMA, 409);
       await q('DELETE FROM turmas WHERE id = $1', [a.turmaId]);
     });
     return { ok: true };
@@ -209,10 +217,9 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
     const a = exigirAdmin(await acessar(db, req.usuario.id, { turma: req.params.id }));
     await db.turma(a.turmaId, async (q) => {
       await exigirVaga(q, modo, a.turmaId, req.body.pessoas.length);
-      for (const p of req.body.pessoas) {
-        await q('INSERT INTO pessoas (turma_id, nome, telefone, email, observacao) VALUES ($1, $2, $3, $4, $5)',
-          [a.turmaId, nomeLimpo(p.nome), telefoneLimpo(p.telefone), p.email?.trim() ?? '', p.observacao?.trim() ?? '']);
-      }
+      const ps = req.body.pessoas;
+      await q('INSERT INTO pessoas (turma_id, nome, telefone, email, observacao) SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[])',
+        [a.turmaId, ps.map((p) => nomeLimpo(p.nome)), ps.map((p) => telefoneLimpo(p.telefone)), ps.map((p) => p.email?.trim() ?? ''), ps.map((p) => p.observacao?.trim() ?? '')]);
     });
     return { incluidas: req.body.pessoas.length };
   });
@@ -234,10 +241,9 @@ export async function rotasTurmas(app: FastifyInstance, { db, modo, modulos }: {
     const a = exigirAdmin(await acessar(db, req.usuario.id, { pessoa: req.params.id }));
     await db.turma(a.turmaId, async (q) => {
       await exigirOutroAdmin(q, a.turmaId, req.params.id);
-      if ((await q('SELECT 1 FROM participacoes WHERE pessoa_id = $1 LIMIT 1', [req.params.id])).length) {
-        throw new Aviso('Esta pessoa já participou de bolões. Desative o contato para manter o histórico.', 409);
-      }
-      if (await emEventos(q, req.params.id)) throw new Aviso('Esta pessoa já faz parte de eventos. Desative o contato para manter o histórico.', 409);
+      // Vale para todos, e não só para o aniversariante: uma recusa que só ele recebesse entregaria a vaquinha surpresa.
+      if (a.pessoaId === req.params.id) throw new Aviso('O seu próprio contato não pode ser excluído. Para deixar a turma, use Sair da turma.', 409);
+      if (await temRegistros(q, req.params.id)) throw new Aviso(TEM_REGISTROS, 409);
       const [p] = await q('DELETE FROM pessoas WHERE id = $1 RETURNING papel, usuario_id', [req.params.id]);
       if (p?.usuario_id) await cancelarConvites(q, req.params.id, p.papel === 'admin');
     });

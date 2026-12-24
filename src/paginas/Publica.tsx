@@ -8,10 +8,12 @@ import { MAX_COTAS } from '../../shared/entrada.ts';
 import { pixCopiaECola } from '../../shared/pix.ts';
 import { api, useDados } from '../api.ts';
 import { diaHora, plural, reais } from '../formato.ts';
+import { DE_ONDE } from '../links.ts';
 import { Carregando, Papel, Situacao, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
 import { Cotas, esquecer, Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
+import { linkInvalido } from '../ui/erro.tsx';
 import { Marca } from '../ui/marca.tsx';
 
 type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes'> & { podeMudar: boolean };
@@ -27,7 +29,7 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
     if (b) document.title = b.titulo;
     return () => { document.title = 'BORA'; };
   }, [b]);
-  if (!b) return <Carregando erro={erro?.status === 404 || erro?.status === 400 ? new Error('Este link não vale mais ou foi copiado pela metade. Peça outro ao organizador.') : erro} tentar={recarregar} />;
+  if (!b) return <Carregando erro={linkInvalido(erro)} tentar={recarregar} />;
   const pagos = b.participacoes.filter((p) => p.pagamento === 'pago').length;
   return (
     <>
@@ -115,7 +117,7 @@ function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; u
             </li>
             <li>
               <h3 className="mb-2 text-lg">2. Envie o comprovante</h3>
-              <p className="mb-3">Pode ser o print da tela ou o PDF do banco. Só o organizador vê o arquivo.</p>
+              <p className="mb-3">{DE_ONDE} Só o organizador vê o arquivo.</p>
               {enviar('Enviar comprovante', false)}
             </li>
           </ol>

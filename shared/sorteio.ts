@@ -6,8 +6,9 @@ export type Sorteio = { pares: Map<string, string> } | { impossivel: string[] };
  * Se as restrições não deixarem saída, devolve as pessoas envolvidas no impasse.
  */
 export function sortear(ids: string[], proibidos: Proibido[], inteiro: (n: number) => number): Sorteio {
-  const nao = new Set(proibidos.map((p) => `${p.de}>${p.para}`));
-  const pode = (a: string, b: string) => a !== b && !nao.has(`${a}>${b}`);
+  const nao = new Map<string, Set<string>>();
+  for (const p of proibidos) nao.set(p.de, (nao.get(p.de) ?? new Set()).add(p.para));
+  const pode = (a: string, b: string) => a !== b && !nao.get(a)?.has(b);
   const embaralhar = (lista: string[]) => {
     const l = [...lista];
     for (let i = l.length - 1; i > 0; i--) { const j = inteiro(i + 1); [l[i], l[j]] = [l[j]!, l[i]!]; }
@@ -16,17 +17,20 @@ export function sortear(ids: string[], proibidos: Proibido[], inteiro: (n: numbe
 
   // Primeiro prova que existe solução, com caminhos aumentantes. O que ficou preso explica o impasse.
   const quemTirou = new Map<string, string>();
-  const ordem = embaralhar(ids);
-  for (const id of ordem) {
+  // Uma ordem para quem tira e outra para quem é tirado. Com uma só, sairiam muitas duplas que se tiram.
+  const alvos = embaralhar(ids);
+  for (const id of embaralhar(ids)) {
     const vistos = new Set<string>();
     const presos = new Set<string>();
     const tentar = (a: string): boolean => {
       presos.add(a);
-      for (const b of ordem) {
+      // Quem está livre resolve na hora. Só sem ninguém livre vale mexer no par de outra pessoa.
+      const livre = alvos.find((b) => !quemTirou.has(b) && pode(a, b));
+      if (livre !== undefined) { quemTirou.set(livre, a); return true; }
+      for (const b of alvos) {
         if (!pode(a, b) || vistos.has(b)) continue;
         vistos.add(b);
-        const dono = quemTirou.get(b);
-        if (!dono || tentar(dono)) { quemTirou.set(b, a); return true; }
+        if (tentar(quemTirou.get(b)!)) { quemTirou.set(b, a); return true; }
       }
       return false;
     };

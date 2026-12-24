@@ -14,10 +14,11 @@ export interface Resultado {
 export const registrar = (q: Consulta, bolaoId: string, autor: string, texto: string) =>
   q('INSERT INTO historico (bolao_id, autor, texto) VALUES ($1, $2, $3)', [bolaoId, autor, texto]);
 
-/** "Ana Paula Souza" vira "Ana S.": identifica entre amigos sem expor o nome completo. */
+/** "Ana Paula Souza" vira "Ana S.": identifica entre amigos sem expor o nome completo. Emoji ou apelido entre parênteses no fim não conta como sobrenome. */
 export function nomePublico(nome: string): string {
-  const partes = nome.trim().split(/\s+/);
-  return partes.length > 1 ? `${partes[0]} ${partes.at(-1)![0]!.toUpperCase()}.` : partes[0]!;
+  const [primeiro, ...resto] = nome.trim().split(/\s+/);
+  const sobrenome = resto.findLast((p) => /^[\p{L}\p{N}]/u.test(p));
+  return sobrenome ? `${primeiro} ${[...sobrenome][0]!.toUpperCase()}.` : primeiro!;
 }
 
 /** Tudo sobre um bolão, já com totais, acertos e rateio calculados. */
@@ -108,14 +109,14 @@ export async function carregarBolao(q: Consulta, id: string) {
 }
 export type BolaoCompleto = NonNullable<Awaited<ReturnType<typeof carregarBolao>>>;
 
-/** O que qualquer pessoa com o link vê. Sem telefone, sem chave Pix, sem comprovante e sem links pessoais. */
+/** O que qualquer pessoa com o link vê. Sem telefone, sem chave Pix, sem comprovante e sem links pessoais. A lista é do que sai: campo novo só aparece se entrar aqui. */
 export function visaoPublica(b: BolaoCompleto) {
-  const { pix: _pix, pixProprio: _pp, turmaId: _t, id: _id, premioEstimado: _e, aceitaDeFora: _a, participacoes, historico, ...resto } = b;
+  const { turma, token, titulo, loteria, concurso, sorteioEm, pagarAte, valorCota, outrosCustos, recado, status, resultado, premio, totais, jogos, bilhetes } = b;
   return {
-    ...resto,
+    turma, token, titulo, loteria, concurso, sorteioEm, pagarAte, valorCota, outrosCustos, recado, status, resultado, premio, totais, jogos, bilhetes,
     organizador: b.organizador && nomePublico(b.organizador),
-    historico: historico.map((h) => ({ ...h, autor: nomePublico(h.autor) })),
-    participacoes: participacoes.map((p) => ({
+    historico: b.historico.map((h) => ({ ...h, autor: nomePublico(h.autor) })),
+    participacoes: b.participacoes.map((p) => ({
       nome: nomePublico(p.nome), cotas: p.cotas, pagamento: p.pagamento, premio: p.premio, premioPagoEm: p.premioPagoEm,
     })),
   };

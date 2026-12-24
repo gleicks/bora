@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { enviarArquivo, gravarArquivo } from './arquivos.ts';
+import { avisar, quemOrganiza } from './avisos.ts';
 import { carregarBolao, nomePublico, registrar, visaoPublica } from './boloes.ts';
 import type { Banco } from './db.ts';
 import { lerSessao } from './auth.ts';
@@ -55,7 +56,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
     if (!ref) throw naoEncontrado('Participante');
     await db.turma(ref.turma_id, async (q) => {
       // Mesma ordem de travas das rotas do organizador: primeiro o bolão.
-      const [b] = await q('SELECT status, sorteio_em <= now() AS sorteou FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]);
+      const [b] = await q('SELECT status, titulo, organizador_id, sorteio_em <= now() AS sorteou FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]);
       const [p] = await q(`SELECT pa.pagamento, pe.nome, (SELECT count(*) FROM arquivos a WHERE a.participacao_id = pa.id) AS enviados
         FROM participacoes pa JOIN pessoas pe ON pe.id = pa.pessoa_id WHERE pa.id = $1`, [ref.id]);
       if (!b || !p) throw naoEncontrado('Participante');
@@ -65,6 +66,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
       await gravarArquivo(q, { bolaoId: ref.bolao_id, participacaoId: ref.id, corpo: req.body });
       await q(`UPDATE participacoes SET pagamento = 'em_analise', motivo_recusa = '' WHERE id = $1`, [ref.id]);
       await registrar(q, ref.bolao_id, nomePublico(p.nome), `Enviou o comprovante de pagamento${b.sorteou ? ', depois do horário do sorteio' : ''}.`);
+      await avisar(q, await quemOrganiza(q, b.organizador_id), { bolao: ref.bolao_id, gerir: true, chave: `comprovante:${ref.id}:${p.enviados}`, titulo: b.titulo, texto: `${nomePublico(p.nome)} enviou um comprovante. Falta você conferir.` });
     });
     return pagina(req.params.token);
   });

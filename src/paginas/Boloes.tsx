@@ -7,7 +7,7 @@ import { useDados } from '../api.ts';
 import { plural, reais } from '../formato.ts';
 import { Abas, Carregando, Dialogo, Papel } from '../ui/base.tsx';
 import { deBolao, quadroDe, TabelaMarcados, type CampanhaResumo } from '../ui/listas.tsx';
-import { Quadro } from '../ui/tabela.tsx';
+import { NomeLinha, Quadro, Tabela } from '../ui/tabela.tsx';
 import { SemTurma, TopoModulo } from './Modulo.tsx';
 import { CartaoResultado, type ItemResultado } from './Resultados.tsx';
 
@@ -84,8 +84,28 @@ export function Boloes() {
             : encerrados.length ? <TabelaMarcados rotulo="Bolões encerrados" itens={encerrados} comTurma={varias} boloes /> : <Papel><p>Nenhum bolão encerrado.</p></Papel>}
         </>
       )}
+      <ContaPorAno />
       <div className="pt-5"><UltimosResultados /></div>
     </main>
+  );
+}
+
+/** O que a pessoa pagou e recebeu, somando todas as turmas dela. */
+function ContaPorAno() {
+  const { dados } = useDados<{ anos: { ano: number; boloes: number; pago: number; recebido: number; aReceber: number }[] }>('/api/boloes/conta');
+  if (!dados?.anos.length) return null;
+  return (
+    <section className="pt-5">
+      <h2 className="text-2xl">Sua conta por ano</h2>
+      <p className="mt-1 mb-4 text-lapis">As cotas que você pagou e a sua parte dos prêmios. Só você vê.</p>
+      <Tabela rotulo="Sua conta nos bolões, por ano" itens={dados.anos} chave={(a) => String(a.ano)} colunas={[
+        { titulo: 'Ano', celula: (a) => <NomeLinha titulo={String(a.ano)} abaixo={plural(a.boloes, 'bolão', 'bolões')} /> },
+        { titulo: 'Você pagou', celula: (a) => reais(a.pago) },
+        { titulo: 'Você recebeu', celula: (a) => reais(a.recebido) },
+        { titulo: 'A receber', celula: (a) => a.aReceber > 0 && reais(a.aReceber) },
+        { titulo: 'Saldo', celula: (a) => <strong>{reais(a.recebido - a.pago)}</strong> },
+      ]} />
+    </section>
   );
 }
 

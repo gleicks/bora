@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { moduloDe, type Modulo } from '../shared/modulos.ts';
 import { acessar, exigirAdmin, exigirGestao, type Modo } from './acesso.ts';
 import { exigirLogin, gerarHash, lerSessao, novoToken } from './auth.ts';
+import { avisar } from './avisos.ts';
 import { carregarBolao } from './boloes.ts';
 import { carregarCampanha } from './campanhas.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
@@ -147,6 +148,10 @@ export async function rotasEntrada(app: FastifyInstance, { db, modo, modulos }: 
       if (await naTurma(q, turmaId, u.id)) throw new Aviso('A sua conta já faz parte desta turma.', 409);
       if ((await q('SELECT 1 FROM pessoas WHERE turma_id = $1 AND pediu_id = $2', [turmaId, u.id])).length) throw new Aviso('A sua conta já pediu para entrar nesta turma.', 409);
       await q('UPDATE pessoas SET pediu_id = $2 WHERE id = $1', [pessoaId, u.id]);
+    });
+    await db.turma(turmaId, async (q) => {
+      const [p] = await q('SELECT nome, pediu_id FROM pessoas WHERE id = $1', [pessoaId]);
+      if (p) await avisar(q, (await q(`SELECT id FROM pessoas WHERE papel = 'admin'`)).map((x) => x.id), { chave: `entrar:${pessoaId}:${p.pediu_id}`, titulo: 'Pedido para entrar na turma', texto: `${p.nome} quer entrar na turma e espera a sua resposta.` });
     });
     return { ok: true };
   });

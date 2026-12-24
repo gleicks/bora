@@ -9,6 +9,13 @@ import { Trevo } from './marca.tsx';
 import { Dezenas, MapaVolante, Sorteados } from './volante.tsx';
 
 type B = BolaoCompleto | BolaoPublico;
+
+/** Próximo concurso de uma loteria, como a consulta devolve. `especial` traz o nome da Mega da Virada. */
+export interface ProximoConcurso { concurso: number; data: string; especial: string | null }
+/** Concurso e data do sorteio, prontos para os campos do formulário. No domingo e na virada do ano, o sorteio é de manhã. */
+export const camposDoProximo = ({ concurso, data }: ProximoConcurso) => ({
+  concurso: String(concurso), sorteio: `${data}T${data.endsWith('-01-01') || new Date(`${data}T12:00:00-03:00`).getUTCDay() === 0 ? '11:00' : '21:00'}`,
+});
 export const encerrado = (b: { status: string }) => b.status !== 'aberto';
 
 export function FaixaBolao({ b, topo, acoes }: { b: B; topo: ReactNode; acoes?: ReactNode }) {

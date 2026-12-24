@@ -3,7 +3,7 @@ export interface Grupo { id: string; adultos: number; criancas: number; pagou: n
 export interface Parte { id: string; parte: number; pagou: number; saldo: number }
 export interface Transferencia { de: string; para: string; valor: number }
 
-const PESO: Record<RegraCrianca, number> = { inteira: 2, meia: 1, nada: 0 };
+export const PESO: Record<RegraCrianca, number> = { inteira: 2, meia: 1, nada: 0 };
 
 /**
  * Divide o total entre os grupos. Um adulto vale duas metades, e a criança vale conforme a regra.

@@ -3,6 +3,8 @@ type D = Date | string;
 
 export const reais = (centavos: number) => (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
+/** "arroz, feijão e farofa" */
+export const emLista = (itens: string[]) => new Intl.ListFormat('pt-BR').format(itens);
 export const hora = (d: D) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 export const dia = (d: D) => new Date(d).toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' });
 export const diaLongo = (d: D) => new Date(d).toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
@@ -29,13 +31,16 @@ export const paraCampo = (d: D) => new Date(d).toLocaleString('sv-SE', { timeZon
 // O Brasil não adota horário de verão desde 2019.
 export const doCampo = (v: string) => new Date(`${v}:00-03:00`).toISOString();
 
-export function falta(d: D): string {
-  const min = Math.floor((+new Date(d) - Date.now()) / 60_000);
+export function falta(d: D, agora = Date.now()): string {
+  const min = Math.floor((+new Date(d) - agora) / 60_000);
   if (min < 0) return 'já passou';
+  if (min < 1) return 'falta menos de 1 minuto';
   if (min < 60) return `falta${min === 1 ? '' : 'm'} ${plural(min, 'minuto', 'minutos')}`;
   const h = Math.floor(min / 60);
   if (h < 48) return `falta${h === 1 ? '' : 'm'} ${plural(h, 'hora', 'horas')}`;
-  return `faltam ${Math.floor(h / 24)} dias`;
+  // Em dias, vale o calendário: dois eventos na mesma data dizem o mesmo número, qualquer que seja o horário.
+  const dia = (x: D | number) => Date.parse(paraCampo(new Date(x)).slice(0, 10));
+  return `faltam ${Math.round((dia(d) - dia(agora)) / 86_400_000)} dias`;
 }
 
 /** Lê "1.234,56", "1234,56" ou "20" e devolve centavos; null se não for um valor. */
