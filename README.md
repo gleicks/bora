@@ -239,7 +239,7 @@ Cada instalação é uma stack separada, com nome, `.env`, senha, volume e domí
 
 ### Atualizar para uma versão nova
 
-Faça um [backup](#backup), gere a imagem da versão nova e atualize a stack. O banco se ajusta sozinho na primeira partida. Para voltar à versão anterior, é preciso restaurar o backup.
+Faça um [backup](#backup), gere a imagem da versão nova e atualize a stack. O banco se ajusta sozinho na primeira partida. Para voltar à versão anterior, ponha a imagem dela em `BORA_IMAGE` e restaure o backup.
 
 ### Atualizar a partir do Cota Certa
 
@@ -285,14 +285,18 @@ umask 077
 docker exec bora-db-1 pg_dump -U bora -Fc bora > "bora-$(date +%F).dump"
 ```
 
-Para restaurar em um servidor novo, crie antes o papel que isola as turmas:
+Para restaurar, no mesmo servidor ou em um novo, troque o banco por um vazio e leia a cópia. O que entrou depois dela se perde, então faça antes um backup do banco atual, se ele ainda abrir:
 
 ```sh
+docker stop bora-app-1
+docker exec bora-db-1 dropdb -U bora --if-exists bora
+docker exec bora-db-1 createdb -U bora bora
 docker exec bora-db-1 psql -U bora -d bora -c 'CREATE ROLE bora_app NOLOGIN'
-docker exec -i bora-db-1 pg_restore -U bora -d bora --clean --if-exists < bora-AAAA-MM-DD.dump
+docker exec -i bora-db-1 pg_restore -U bora -d bora < bora-AAAA-MM-DD.dump
+docker start bora-app-1
 ```
 
-Se o app já iniciou nesse servidor, o papel existe e o primeiro comando avisa isso.
+O papel `bora_app` isola as turmas e não vem no arquivo. Se ele já existe nesse servidor, o comando avisa, e basta seguir. Para voltar a uma versão anterior, atualize a stack com a imagem dela em vez do último comando.
 
 ## Desenvolvimento
 

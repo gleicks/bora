@@ -30,6 +30,7 @@ A regra para mudar o número está no [README](README.md#versões). Enquanto for
 - Corrigido: trocar o aniversariante apagava o nome e a data já digitados.
 - Corrigido: dois eventos do mesmo dia podiam dizer que faltava um número diferente de dias.
 - Criar eventos, bolões e jogos com muita gente faz bem menos idas ao banco, e sortear entre 200 pessoas caiu de 270 ms para 1 ms.
+- Corrigido: as instruções para restaurar um backup falhavam sobre um banco de versão mais nova. As do README agora valem para qualquer caso.
 - Antes de atualizar, faça um backup. Para voltar à 0.4.0, será preciso restaurar essa cópia.
 
 ## 0.4.0 (24/12/2026)
