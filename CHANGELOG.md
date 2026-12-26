@@ -2,6 +2,14 @@
 
 A regra para mudar o número está no [README](README.md#versões). Enquanto for 0.x, o BORA está em desenvolvimento.
 
+## 0.6.0 (26/12/2026)
+
+- **Adicionar cotas**: quem já teve o pagamento aprovado pede mais cotas na própria página, paga o novo valor e manda outro comprovante junto. Vale para bolões, para a divisão dos gastos e, com valor livre, para a vaquinha.
+- Cada pedido espera a aprovação de quem organiza, que também pode recusar com um motivo ou desfazer. Até lá, nada muda no que já foi pago.
+- O bolão só fecha depois que todos os pedidos tiverem resposta, e o histórico marca as que vierem depois do sorteio.
+- **O que falta pagar** mostra também as cotas pedidas que ainda estão sem comprovante.
+- Antes de atualizar, faça um backup.
+
 ## 0.5.0 (24/12/2026)
 
 - **Aprovar sem comprovante**: quem organiza aprova com um toque quem pagou e mandou o comprovante só pelo WhatsApp. Vale para bolões, para a divisão dos gastos e para a vaquinha. O histórico diz que não havia comprovante no BORA, e dá para desfazer.

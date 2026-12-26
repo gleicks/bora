@@ -1,14 +1,17 @@
 import type { FastifyInstance } from 'fastify';
+import { MAX_COTAS } from '../shared/entrada.ts';
 import { enviarArquivo, gravarArquivo } from './arquivos.ts';
 import { avisar, quemOrganiza } from './avisos.ts';
 import { carregarBolao, nomePublico, registrar, visaoPublica } from './boloes.ts';
-import type { Banco } from './db.ts';
+import type { Banco, Consulta, Linha } from './db.ts';
 import { lerSessao } from './auth.ts';
 import { podeMudar, verEntrada } from './entrada.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
+import { desistirDoPedido, enviarComprovanteDoPedido, impedeMaisCotas, pedirMais, type Onde } from './pedidos.ts';
 
-const params = { type: 'object', properties: { token: { type: 'string', pattern: '^[A-Za-z0-9_-]{24}$' }, arquivo: { type: 'string', format: 'uuid' } } };
+const params = { type: 'object', properties: { token: { type: 'string', pattern: '^[A-Za-z0-9_-]{24}$' }, arquivo: { type: 'string', format: 'uuid' }, id: { type: 'string', format: 'uuid' } } };
 type T = { Params: { token: string } };
+type TId = { Params: { token: string; id: string } };
 const MAX_COMPROVANTES = 5;
 
 export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco }) {
@@ -36,7 +39,8 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
       pix: b.pix,
       eu: {
         nome: eu.nome, cotas: eu.cotas, valor: eu.valor, pagamento: eu.pagamento, motivoRecusa: eu.motivoRecusa,
-        premio: eu.premio, premioPagoEm: eu.premioPagoEm, comprovantes: eu.comprovantes, podeMudar: podeMudar(b, eu),
+        premio: eu.premio, premioPagoEm: eu.premioPagoEm, comprovantes: eu.comprovantes, pedidos: eu.pedidos,
+        podeMudar: podeMudar(b, { pagamento: eu.pagamento, comprovantes: [...eu.comprovantes, ...eu.pedidos] }), podePedir: !impedeMaisCotas(b, eu),
       },
     };
   }
@@ -57,7 +61,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
     await db.turma(ref.turma_id, async (q) => {
       // Mesma ordem de travas das rotas do organizador: primeiro o bolão.
       const [b] = await q('SELECT status, titulo, organizador_id, sorteio_em <= now() AS sorteou FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]);
-      const [p] = await q(`SELECT pa.pagamento, pe.nome, (SELECT count(*) FROM arquivos a WHERE a.participacao_id = pa.id) AS enviados
+      const [p] = await q(`SELECT pa.pagamento, pe.nome, (SELECT count(*) FROM arquivos a WHERE a.participacao_id = pa.id AND a.pedido_id IS NULL) AS enviados
         FROM participacoes pa JOIN pessoas pe ON pe.id = pa.pessoa_id WHERE pa.id = $1`, [ref.id]);
       if (!b || !p) throw naoEncontrado('Participante');
       if (b.status !== 'aberto') throw new Aviso('Este bolão não recebe mais comprovantes. Fale com o organizador.', 409);
@@ -70,4 +74,31 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
     });
     return pagina(req.params.token);
   });
+
+  // Cotas a mais, depois do primeiro pagamento. O comprovante do valor novo pode ir junto, no corpo do pedido.
+
+  async function noBolao(token: string, fn: (q: Consulta, onde: Onde, participacaoId: string) => Promise<unknown>) {
+    const [ref] = await db.q('SELECT id, bolao_id, turma_id FROM participacoes WHERE token = $1', [token]);
+    if (!ref) throw naoEncontrado('Participante');
+    await db.turma(ref.turma_id, async (q) => {
+      const [b] = await q('SELECT * FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]) as [Linha];
+      if (b.status !== 'aberto') throw new Aviso(`Este bolão está ${b.status} e não aceita mais cotas.`, 409);
+      await fn(q, { tipo: 'bolao', linha: b }, ref.id);
+    });
+    return pagina(token);
+  }
+  const envio = { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } };
+  const cotas = { type: 'object', required: ['cotas'], additionalProperties: false, properties: { cotas: { enum: Array.from({ length: MAX_COTAS }, (_, i) => String(i + 1)) } } };
+  app.post<T & { Querystring: { cotas: string } }>('/api/publico/participacao/:token/pedidos', { schema: { params, querystring: cotas }, ...envio }, (req) => noBolao(req.params.token, async (q, onde, id) => {
+    const b = (await carregarBolao(q, onde.linha.id))!;
+    const p = b.participacoes.find((x) => x.id === id)!;
+    const impede = impedeMaisCotas(b, p);
+    if (impede) throw new Aviso(impede, 409);
+    const n = Number(req.query.cotas);
+    await pedirMais(q, onde, { alvo: id, nome: nomePublico(p.nome), cotas: n, valor: n * b.valorCota, corpo: req.body });
+  }));
+  app.post<TId>('/api/publico/participacao/:token/pedidos/:id/comprovante', { schema: { params }, ...envio },
+    (req) => noBolao(req.params.token, (q, onde, dono) => enviarComprovanteDoPedido(q, onde, req.params.id, dono, req.body)));
+  app.delete<TId>('/api/publico/participacao/:token/pedidos/:id', { schema: { params } },
+    (req) => noBolao(req.params.token, (q, onde, dono) => desistirDoPedido(q, onde, req.params.id, dono)));
 }

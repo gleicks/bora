@@ -5,8 +5,8 @@ import { Aviso, naoEncontrado } from './erros.ts';
 export type Modo = 'privado' | 'publico';
 export const LIMITES = { turmas: 5, pessoas: 50 };
 
-type Tipo = 'turma' | 'pessoa' | 'convite' | 'bolao' | 'participacao' | 'jogo' | 'arquivo'
-  | 'evento' | 'convidado' | 'item' | 'despesa' | 'pagamento' | 'anexo' | 'restricao' | 'presente' | 'campanha' | 'jogador' | 'enquete';
+type Tipo = 'turma' | 'pessoa' | 'convite' | 'bolao' | 'participacao' | 'jogo' | 'arquivo' | 'pedidoDeBolao'
+  | 'evento' | 'convidado' | 'item' | 'despesa' | 'pagamento' | 'anexo' | 'pedidoDeEvento' | 'restricao' | 'presente' | 'campanha' | 'jogador' | 'enquete';
 /** Aquilo que a rota recebeu no endereço, como { bolao: id }. */
 export type Alvo = { [T in Tipo]: Record<T, string> }[Tipo];
 
@@ -47,12 +47,14 @@ const ONDE: Record<Tipo, [nome: string, sql: string]> = {
   participacao: ['Participante', doBolao('participacoes')],
   jogo: ['Jogo', doBolao('jogos')],
   arquivo: ['Arquivo', doBolao('arquivos')],
+  pedidoDeBolao: ['Pedido', doBolao('pedidos_cota')],
   evento: ['Evento', de('eventos e LEFT JOIN campanhas k ON k.id = e.campanha_id', EVENTO, 'e.turma_id', 'e.id')],
   convidado: ['Convidado', doEvento('convidados')],
   item: ['Item', doEvento('itens')],
   despesa: ['Despesa', doEvento('despesas')],
   pagamento: ['Pagamento', doEvento('pagamentos')],
   anexo: ['Arquivo', doEvento('anexos')],
+  pedidoDeEvento: ['Pedido', doEvento('pedidos_cota')],
   restricao: ['Restrição', doEvento('restricoes_sorteio')],
   presente: ['Presente', doEvento('presentes')],
   campanha: ['Campanha', de('campanhas k', CAMPANHA, 'k.turma_id', 'k.id')],

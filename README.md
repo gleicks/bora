@@ -107,13 +107,23 @@ Quando não há comprovante no BORA, o histórico diz isso. Aprovou a pessoa err
 
 Quem tem conta vê tudo o que deve, de todas as turmas, em **Avisos**, no botão **O que falta pagar**.
 
+## Pedir mais cotas
+
+Quem já teve o pagamento aprovado pode entrar com mais. Na página pessoal, toca em **Adicionar cotas**, escolhe quantas, paga o novo valor pelo Pix e envia o pedido, com o comprovante junto ou depois.
+
+O pedido só vale quando quem organiza toca em **Aprovar**. Até lá, a parte já paga não muda. Cada pedido tem valor e comprovante próprios, e aparece no alto da tela de quem organiza: em **Pessoas** no bolão, em **Contas** no evento e em **Contribuições** na vaquinha. **Recusar** pede um motivo, que a pessoa lê no link dela, e ela pode pedir de novo. **Desfazer** tira o que foi aprovado por engano.
+
+- **Bolão:** dá para pedir até o prazo de pagamento, e o bolão só fecha depois que todos os pedidos tiverem resposta.
+- **Churrasco, almoço, festa e jogos:** dá para pedir depois que as contas fecham. Uma cota é a parte de um adulto, o dinheiro vai para quem a pessoa já pagou, e a parte dos outros não muda.
+- **Vaquinha:** o botão é **Contribuir com mais**, e cada um escolhe o valor.
+
 ## Avisos
 
 Quem tem conta recebe avisos na página **Avisos**:
 
 - convite, mudança de data, cancelamento e vaga que abriu na fila;
 - véspera do evento, resposta que falta, prazo do bolão e acerto em aberto;
-- comprovante para conferir, pagamento aprovado ou recusado, sorteio e resultado.
+- comprovante para conferir, pedido de mais cotas, pagamento aprovado ou recusado, sorteio e resultado.
 
 Para ver também na tela, com o BORA fechado, toque em **Ligar avisos** em cada navegador. No iPhone, antes, adicione o BORA à Tela de Início. No Android, há também o [aplicativo](#aplicativo-de-android). O serviço do navegador (Google, Mozilla, Apple ou Microsoft) recebe só um sinal vazio, e o texto vem do seu servidor, que precisa de saída para a internet.
 
@@ -153,7 +163,7 @@ Quem tem um link consegue abri-lo, então o link pessoal deve ir só para o dono
 - Toda alteração em cotas, pagamentos, jogos, datas e resultado entra em um histórico que todos veem.
 - Bolão fechado só reabre antes do sorteio, com motivo registrado.
 - Jogo ou foto incluídos depois do horário do sorteio ficam marcados e não podem ser removidos.
-- Depois do sorteio, data, loteria, concurso, participantes e cotas não mudam mais. Pagamentos confirmados nessa hora ficam marcados.
+- Depois do sorteio, data, loteria, concurso, participantes e cotas não mudam mais. Quem organiza ainda pode aprovar um pagamento ou um [pedido de cotas](#pedir-mais-cotas) feito antes, e o histórico marca que foi depois.
 - Bolão que já teve pagamento não pode ser excluído, só cancelado.
 - Trocar a chave Pix da turma ou do bolão aparece no histórico, sem mostrar a chave.
 - Só cotas pagas entram na divisão. Os centavos que não dividem por igual aparecem na tela.
@@ -203,7 +213,7 @@ O comando grava tudo em `../bora-site/public/demo`, então os dois repositórios
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:0.5.0 .
+   docker build --tag bora:0.6.0 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
@@ -317,7 +327,7 @@ O número fica no `package.json` e aparece na tela de entrada. Toda atualizaçã
 | Função ou módulo novo | 0.0.3 → 0.1.0 |
 | Lançamento, ou mudança que exige ação de quem instala | 0.1.0 → 1.0.0 |
 
-Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.5.0`, com o número novo.
+Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.6.0`, com o número novo.
 
 | Pasta | Conteúdo |
 | --- | --- |

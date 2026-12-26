@@ -32,7 +32,7 @@ export interface Entrada {
   meuLink: string | null;
 }
 
-const passou = (d: Date | null) => d !== null && +new Date(d) < Date.now();
+export const passou = (d: Date | null) => d !== null && +new Date(d) < Date.now();
 function porQueFechou(tipo: TipoEntrada, l: Linha): string | null {
   if (l.status === 'cancelado') return tipo === 'bolao' ? 'Este bolão foi cancelado.' : 'Este evento foi cancelado.';
   if (tipo === 'campanha') return l.status === 'ativa' ? null : 'Este grupo de jogo foi encerrado.';

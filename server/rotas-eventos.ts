@@ -15,6 +15,7 @@ import {
   removerDespesa, travarEvento, visaoGestao, type DadosEvento,
 } from './eventos.ts';
 import { convidarPessoas, removerConvidado, responder, type CorpoPresenca } from './presenca.ts';
+import { camposPedido, responderPedido, type CorpoPedido } from './pedidos.ts';
 import { limparDeFora } from './pelo-link.ts';
 import { camposPix, idUuid, pix, texto, type CorpoPix } from './rotas-turmas.ts';
 import { chaveSorteio, desfazerSorteio, sortearEvento } from './sorteio.ts';
@@ -26,7 +27,7 @@ export const dataHora = { type: 'string', format: 'date-time' };
 /** Só endereços da web: um "javascript:" viraria código na tela de quem clicasse. */
 export const enderecoWeb = { type: 'string', maxLength: 500, pattern: '^(https?://\\S+)?$' };
 export const objeto = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', required, additionalProperties: false, properties });
-const VALOR_MAX = 10_000_000;
+export const VALOR_MAX = 10_000_000;
 export const camposPresenca = objeto({ resposta: { enum: ['vou', 'talvez', 'nao'] }, adultos: inteiro(0, 20), criancas: inteiro(0, 20), semCarne: inteiro(0, 41), semAlcool: inteiro(0, 21) }, ['resposta']);
 export const camposDespesa = { descricao: texto(80, 1), valor: inteiro(1, VALOR_MAX) };
 export const camposPagamento = objeto({ acao: { enum: ['confirmar', 'recusar', 'desfazer'] }, motivo: texto(200) }, ['acao']);
@@ -297,6 +298,9 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
     (req) => alterar(req, { evento: req.params.id }, VALENDO, (q, e) => (req.body.fechar ? fecharContas(q, e, req.usuario.nome, req.usuario.id) : reabrirContas(q, e, req.usuario.nome))));
   app.post<Id & { Body: CorpoPagamento }>('/api/pagamentos/:id', { schema: { params: idUuid, body: camposPagamento } },
     (req) => alterar(req, { pagamento: req.params.id }, VALENDO, (q, e) => mudarPagamento(q, e, req.params.id, req.body.acao, req.body.motivo?.trim() ?? '', req.usuario.nome, req.usuario.id)));
+  /** Cotas a mais, ou contribuição a mais, de quem já pagou. */
+  app.post<Id & { Body: CorpoPedido }>('/api/eventos/pedidos/:id', { schema: { params: idUuid, body: camposPedido } },
+    (req) => alterar(req, { pedidoDeEvento: req.params.id }, VALENDO, (q, e) => responderPedido(q, { tipo: 'evento', linha: e }, req.params.id, req.body, req.usuario.nome, req.usuario.id)));
   app.get<Id>('/api/anexos/:id', { schema: { params: idUuid } }, async (req, reply) => {
     const a = await entrar(req, { anexo: req.params.id });
     const [arquivo] = await db.turma(a.turmaId, (q) => q('SELECT mime, conteudo FROM anexos WHERE id = $1', [req.params.id]));

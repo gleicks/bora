@@ -5,11 +5,12 @@ import { enviarArquivo, gravarArquivo } from './arquivos.ts';
 import { exigirLogin, novoToken } from './auth.ts';
 import { gravarResultado } from './apurar.ts';
 import { avisar, avisarCada } from './avisos.ts';
-import { carregarBolao, nomePublico, registrar, type Resultado } from './boloes.ts';
+import { carregarBolao, exigirSemPedidos, jaSorteou, marcaTardia, nomePublico, registrar, type Resultado } from './boloes.ts';
 import type { BuscarCaixa } from './caixa.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado, validar } from './erros.ts';
 import { dataHora as dataHoraCurta } from './eventos.ts';
+import { camposPedido, responderPedido, type CorpoPedido } from './pedidos.ts';
 import { limparDeFora } from './pelo-link.ts';
 import { camposPix, idUuid, pix, texto, type CorpoPix } from './rotas-turmas.ts';
 
@@ -50,9 +51,6 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     }
     return b;
   }
-  const jaSorteou = (b: Linha) => new Date(b.sorteio_em).getTime() <= Date.now();
-  /** Texto do histórico que denuncia o que foi feito quando o resultado já podia ser conhecido. */
-  const marcaTardia = (b: Linha) => (jaSorteou(b) ? ', depois do horário do sorteio' : '');
   const exigirDatas = (c: Pick<CorpoBolao, 'pagarAte' | 'sorteioEm'>) => {
     if (new Date(c.pagarAte) > new Date(c.sorteioEm)) throw new Aviso('O prazo de pagamento precisa terminar antes do sorteio.');
   };
@@ -225,6 +223,8 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       const fora = ps.filter((p) => p.pagamento === 'pendente');
       if (!j!.n) throw new Aviso('Registre pelo menos um jogo antes de fechar.', 409);
       if (emAnalise.length) throw new Aviso(`Confira antes ${emAnalise.length === 1 ? 'o comprovante' : 'os comprovantes'} de ${emAnalise.map((p) => p.nome).join(', ')}.`, 409);
+      const pedem = await q(`SELECT pe.nome FROM pedidos_cota d JOIN participacoes pa ON pa.id = d.participacao_id JOIN pessoas pe ON pe.id = pa.pessoa_id WHERE d.bolao_id = $1 AND d.situacao = 'aberto' ORDER BY d.criado_em`, [b.id]);
+      if (pedem.length) throw new Aviso(`Responda antes ${pedem.length === 1 ? 'ao pedido' : 'aos pedidos'} de mais cotas de ${pedem.map((p) => p.nome).join(', ')}.`, 409);
       if (!pagos.length) throw new Aviso('Nenhum pagamento foi confirmado ainda.', 409);
       await q(`UPDATE boloes SET status = 'fechado' WHERE id = $1`, [b.id]);
       const cotas = pagos.reduce((t, p) => t + p.cotas, 0);
@@ -333,7 +333,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
       if (acao === 'confirmar') {
         if (p.pagamento === 'pago') return;
         // Quem pagou pode ter mandado o comprovante só pelo WhatsApp. O histórico conta que ele não está aqui.
-        const [anexo] = await q('SELECT 1 FROM arquivos WHERE participacao_id = $1 LIMIT 1', [p.id]);
+        const [anexo] = await q('SELECT 1 FROM arquivos WHERE participacao_id = $1 AND pedido_id IS NULL LIMIT 1', [p.id]);
         await q(`UPDATE participacoes SET pagamento = 'pago', pago_em = now(), motivo_recusa = '' WHERE id = $1`, [p.id]);
         await registrar(q, bolao.id, req.usuario.nome, `Confirmou o pagamento de ${nome}, ${valor}${anexo ? '' : ', sem comprovante no BORA'}${marcaTardia(bolao)}.`);
         await contar('pago', `O seu pagamento de ${valor} foi confirmado.`);
@@ -345,6 +345,7 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
         await contar('recusado', `O comprovante não foi aceito: ${motivo}`);
       } else {
         if (p.pagamento !== 'pago') throw new Aviso('Este pagamento não está confirmado.', 409);
+        await exigirSemPedidos(q, p.id);
         await q(`UPDATE participacoes SET pagamento = 'pendente', pago_em = NULL WHERE id = $1`, [p.id]);
         await registrar(q, bolao.id, req.usuario.nome, `Desfez a confirmação do pagamento de ${nome}, ${valor}.`);
       }
@@ -355,13 +356,20 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     return alterar(req, { participacao: req.params.id }, async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, ['aberto', 'fechado']);
       if (bolao.status === 'fechado' && p.pagamento !== 'pago') throw new Aviso('O bolão está fechado e esta pessoa ficou fora dele.', 409);
-      const [n] = await q('SELECT count(*) AS n FROM arquivos WHERE participacao_id = $1', [p.id]);
+      const [n] = await q('SELECT count(*) AS n FROM arquivos WHERE participacao_id = $1 AND pedido_id IS NULL', [p.id]);
       if (n!.n >= MAX_COMPROVANTES) throw new Aviso(`Esta pessoa já tem ${MAX_COMPROVANTES} comprovantes, que é o limite.`, 409);
       await gravarArquivo(q, { bolaoId: bolao.id, participacaoId: p.id, corpo: req.body });
       if (p.pagamento === 'pendente') await q(`UPDATE participacoes SET pagamento = 'em_analise', motivo_recusa = '' WHERE id = $1`, [p.id]);
       await registrar(q, bolao.id, req.usuario.nome, `Anexou um comprovante de ${nome}${marcaTardia(bolao)}.`);
     });
   });
+
+  /** Cotas a mais que alguém pediu depois de pagar. */
+  app.post<Id & { Body: CorpoPedido }>('/api/boloes/pedidos/:id', { schema: { params: idUuid, body: camposPedido } }, (req) => alterar(req, { pedidoDeBolao: req.params.id }, async (q) => {
+    const [ref] = await q('SELECT bolao_id FROM pedidos_cota WHERE id = $1', [req.params.id]);
+    if (!ref) throw naoEncontrado('Pedido');
+    await responderPedido(q, { tipo: 'bolao', linha: await travar(q, ref.bolao_id, ['aberto']) }, req.params.id, req.body, req.usuario.nome, req.usuario.id);
+  }));
 
   app.post<Id & { Body: { pago: boolean } }>('/api/participacoes/:id/premio', {
     schema: { params: idUuid, body: { type: 'object', required: ['pago'], properties: { pago: { type: 'boolean' } } } },

@@ -5,7 +5,7 @@ import { migrar } from '../server/db.ts';
 
 const db = bancoEmbutido();
 const TABELAS = ['turmas', 'pessoas', 'boloes', 'participacoes', 'jogos', 'arquivos', 'historico', 'convites',
-  'campanhas', 'campanha_jogadores', 'eventos', 'convidados', 'itens', 'despesas', 'pagamentos', 'anexos', 'restricoes_sorteio', 'presentes', 'historico_eventos'];
+  'campanhas', 'campanha_jogadores', 'eventos', 'convidados', 'itens', 'despesas', 'pagamentos', 'anexos', 'restricoes_sorteio', 'presentes', 'historico_eventos', 'pedidos_cota'];
 const antes: Record<string, number> = {};
 const t: Record<string, { turma: string; pessoa: string; bolao: string; evento?: string }> = {};
 
@@ -42,6 +42,7 @@ before(async () => {
       await q(`INSERT INTO despesas (evento_id, convidado_id, descricao, valor) VALUES ($1, $2, 'D', 1)`, [e, a]);
       const p = await um('INSERT INTO pagamentos (evento_id, de_id, para_id, valor) VALUES ($1, $2, $3, 1)', [e, b, a]);
       await q(`INSERT INTO anexos (evento_id, pagamento_id, mime, tamanho, conteudo) VALUES ($1, $2, 'image/png', 1, 'x')`, [e, p]);
+      await q('INSERT INTO pedidos_cota (evento_id, pagamento_id, cotas, valor) VALUES ($1, $2, 1, 1)', [e, p]);
       await q('INSERT INTO restricoes_sorteio (evento_id, de_id, para_id) VALUES ($1, $2, $3)', [e, a, b]);
       await q(`INSERT INTO presentes (evento_id, nome) VALUES ($1, 'P')`, [e]);
       await q(`INSERT INTO historico_eventos (evento_id, autor, texto) VALUES ($1, 'a', 'b')`, [e]);
@@ -92,6 +93,15 @@ test('contas e senhas ficam fora do alcance da turma, e o histórico só cresce'
 
 test('nem o modo sistema liga um bolão a pessoa de outra turma', async () => {
   await assert.rejects(db.q(`INSERT INTO participacoes (turma_id, bolao_id, pessoa_id, token, cotas) VALUES ($1, $2, $3, 'z', 1)`, [t.ana!.turma, t.ana!.bolao, t.bia!.pessoa]), /foreign key/);
+});
+
+test('o comprovante de um pedido nunca vira foto do bilhete, que a turma toda vê', async () => {
+  const { turma, bolao } = t.ana!;
+  const [p] = await db.q('SELECT id FROM participacoes WHERE bolao_id = $1', [bolao]);
+  const [d] = await db.q('INSERT INTO pedidos_cota (turma_id, bolao_id, participacao_id, cotas, valor) VALUES ($1, $2, $3, 1, 100) RETURNING id', [turma, bolao, p!.id]);
+  await assert.rejects(db.q(`INSERT INTO arquivos (turma_id, bolao_id, pedido_id, mime, tamanho, conteudo) VALUES ($1, $2, $3, 'image/png', 1, 'x')`, [turma, bolao, d!.id]), /check constraint/);
+  await assert.rejects(db.q('INSERT INTO pedidos_cota (turma_id, bolao_id, participacao_id, cotas, valor) VALUES ($1, $2, $3, 1, 100)', [turma, bolao, p!.id]), /um_pedido_por_participacao/);
+  await assert.rejects(db.q('INSERT INTO pedidos_cota (turma_id, bolao_id, cotas, valor) VALUES ($1, $2, 1, 100)', [turma, bolao]), /check constraint/);
 });
 
 test('nenhuma tabela de turma fica sem regra de linha', async () => {

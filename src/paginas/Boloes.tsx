@@ -6,6 +6,7 @@ import type { LoteriaId } from '../../shared/loterias.ts';
 import { useDados } from '../api.ts';
 import { plural, reais } from '../formato.ts';
 import { Abas, Carregando, Dialogo, Papel } from '../ui/base.tsx';
+import { passoExtra } from '../ui/evento.tsx';
 import { deBolao, quadroDe, TabelaMarcados, type CampanhaResumo } from '../ui/listas.tsx';
 import { NomeLinha, Quadro, Tabela } from '../ui/tabela.tsx';
 import { SemTurma, TopoModulo } from './Modulo.tsx';
@@ -14,8 +15,8 @@ import { CartaoResultado, type ItemResultado } from './Resultados.tsx';
 export interface Resumo {
   id: string; titulo: string; loteria: LoteriaId; concurso: number | null; sorteioEm: string; pagarAte: string; valorCota: number;
   status: 'aberto' | 'fechado' | 'apurado' | 'cancelado'; premio: number | null; organizador: string | null; turmaId: string; turma: string;
-  token: string; gere: boolean; meuToken: string | null; meuPagamento: 'pendente' | 'em_analise' | 'pago' | null;
-  pessoas: number; pagos: number; emAnalise: number | null; cotasPagas: number; jogos: number;
+  token: string; gere: boolean; meuToken: string | null; meuPagamento: 'pendente' | 'em_analise' | 'pago' | null; /** Valor das cotas a mais que pedi e ainda está sem comprovante. */ extra: number;
+  pessoas: number; pagos: number; emAnalise: number | null; /** Pedidos de cotas a mais que esperam resposta. */ pedidos: number | null; cotasPagas: number; jogos: number;
 }
 export interface TurmaResumo { id: string; nome: string; descricao: string; papel: 'admin' | 'membro'; temPix: boolean; pessoas: number; boloes: number; pedidos: number }
 export interface Aniversario { pessoaId: string; nome: string; turmaId: string; turma: string; data: string; faltam: number }
@@ -28,6 +29,7 @@ export function proximoPasso(b: Resumo): { texto: string; urgente: boolean } {
     if (b.status === 'cancelado') return { texto: 'Cancelado', urgente: false };
     if (b.status === 'apurado') return { texto: b.premio === null ? 'Resultado conferido' : b.premio ? `Prêmio de ${reais(b.premio)}` : 'Encerrado, sem prêmio', urgente: false };
     if (!b.meuPagamento) return { texto: b.status === 'aberto' && !passou && +new Date(b.pagarAte) > Date.now() ? 'Toque para participar' : 'Você não está neste bolão', urgente: false };
+    if (b.extra) return passoExtra(b.extra);
     if (b.meuPagamento === 'pago') return { texto: 'Sua parte está paga', urgente: false };
     if (b.status === 'fechado') return { texto: 'Você ficou fora', urgente: false };
     return b.meuPagamento === 'em_analise' ? { texto: 'Seu comprovante está em conferência', urgente: false } : { texto: 'Pague a sua parte', urgente: true };
@@ -36,6 +38,7 @@ export function proximoPasso(b: Resumo): { texto: string; urgente: boolean } {
   if (b.status === 'apurado') return b.premio === null ? { texto: 'Informe se houve prêmio', urgente: true } : { texto: b.premio ? `Prêmio de ${reais(b.premio)}` : 'Encerrado, sem prêmio', urgente: false };
   if (b.status === 'fechado') return passou ? { texto: 'Registre o resultado', urgente: true } : { texto: 'Tudo pronto para o sorteio', urgente: false };
   if (b.emAnalise) return { texto: `Confira ${plural(b.emAnalise, 'comprovante', 'comprovantes')}`, urgente: true };
+  if (b.pedidos) return { texto: `Responda ${plural(b.pedidos, 'pedido', 'pedidos')} de cotas`, urgente: true };
   if (!b.pessoas) return { texto: 'Compartilhe para começar', urgente: true };
   if (b.pagos < b.pessoas) return { texto: `Falta receber de ${plural(b.pessoas - b.pagos, 'pessoa', 'pessoas')}`, urgente: false };
   if (!b.jogos) return { texto: 'Registre os jogos', urgente: true };
