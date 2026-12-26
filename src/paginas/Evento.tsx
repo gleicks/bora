@@ -11,6 +11,7 @@ import { Abas, Campo, Carregando, Dialogo, LinkPronto, Papel, TrocarLink, useAca
 import { Historico } from '../ui/bolao.tsx';
 import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { acompanhantes, COM_CONTAS, COM_ITENS, Despesas, DialogoContem, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, Presenca, QuemVai, ResponderPresenca, ResumoContas, textoContem, Times } from '../ui/evento.tsx';
+import { PedidosAbertos } from '../ui/pedidos.tsx';
 import { useUsuario } from './Area.tsx';
 import type { DadosTurma } from './Turma.tsx';
 
@@ -41,7 +42,7 @@ function resumoDoEvento(e: EventoGestao): string {
 
 /** Abre onde há dinheiro a conferir. Nas outras vezes, em Pessoas. */
 function abaDeAbertura(e: EventoGestao): Aba {
-  if (e.status === 'cancelado' || e.pagamentos.every((p) => p.situacao === 'pago')) return 'pessoas';
+  if (e.status === 'cancelado' || e.pagamentos.every((p) => p.situacao === 'pago' && !p.pedidos.some((d) => d.situacao === 'aberto'))) return 'pessoas';
   return e.modulo === 'vaquinha' ? 'contribuicoes' : 'contas';
 }
 
@@ -318,6 +319,17 @@ export function FormDespesa({ enviar, quem }: { enviar: (c: { descricao: string;
   );
 }
 
+/** Pagamentos de um evento, com as cotas a mais. As que esperam resposta ficam na caixa do alto, e as outras, junto do pagamento em que somaram. */
+const pagamentosDe = ({ e, setDados }: Props, ajuda: string) => {
+  const comum = { url: (id: string) => `/api/pagamentos/${id}`, anexo: (id: string) => `/api/anexos/${id}`, setDados };
+  const responder = (id: string) => `/api/eventos/pedidos/${id}`;
+  const travado = e.status === 'cancelado';
+  return {
+    abertos: !travado && <PedidosAbertos {...comum} url={responder} ajuda={ajuda} lista={e.pagamentos.flatMap((p) => p.pedidos.map((d) => ({ ...d, de: p.de, para: p.para })))} />,
+    lista: <Pagamentos {...comum} responder={responder} travado={travado} lista={e.pagamentos.map((p) => ({ ...p, pedidos: p.pedidos.filter((d) => d.situacao !== 'aberto') }))} />,
+  };
+};
+
 function Contas({ e, setDados }: Props) {
   const { ocupado, executar } = useAcao();
   const confirmar = useConfirmar();
@@ -325,8 +337,10 @@ function Contas({ e, setDados }: Props) {
   const vale = e.status !== 'cancelado';
   const mudar = (fechar: boolean, sucesso: string) => void executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/contas`, { fechar })), sucesso);
   const semPix = [...new Set(e.pagamentos.filter((p) => p.paraId && !e.convidados.find((c) => c.id === p.paraId)?.pix).map((p) => p.para!))];
+  const { abertos, lista } = pagamentosDe({ e, setDados }, 'Uma cota é a parte de um adulto. O dinheiro vai para quem a pessoa já pagou, e a parte dos outros não muda. Antes de aprovar, confirme se ele chegou.');
   return (
     <>
+      {abertos}
       <Papel>
         <h2 className="mb-2 text-xl">Gastos</h2>
         {e.despesas.length ? <div className="mb-4"><Despesas lista={e.despesas.map((d) => ({ ...d, muda: vale }))} raiz="/api" aberto={!fechadas} setDados={setDados} /></div>
@@ -347,7 +361,7 @@ function Contas({ e, setDados }: Props) {
             <>
               <p className="mb-2 text-lapis">Viu o comprovante no WhatsApp ou o dinheiro na conta? Toque em <strong>Aprovar</strong>. Quem recebe também pode aprovar pelo próprio link.</p>
               {semPix.length > 0 && <p className="nota nota-alerta mb-2">Falta a chave Pix de {semPix.join(', ')}. A pessoa informa pelo link pessoal, ou você preenche em Pessoas.</p>}
-              {e.pagamentos.length ? <Pagamentos lista={e.pagamentos} url={(p) => `/api/pagamentos/${p}`} anexo={(a) => `/api/anexos/${a}`} setDados={setDados} travado={!vale} /> : <p>Ninguém precisa transferir nada.</p>}
+              {e.pagamentos.length ? lista : <p>Ninguém precisa transferir nada.</p>}
               {vale && e.pagamentos.every((p) => p.situacao === 'pendente') && <button type="button" className="botao mt-3" disabled={ocupado} onClick={() => mudar(false, 'Contas reabertas.')}>Reabrir contas</button>}
             </>
           )}
@@ -372,12 +386,14 @@ function Contribuicoes({ e, setDados }: Props) {
     if (!valor) return avisar('Informe o valor no formato 120,50.', true);
     if (await executar(async () => setDados(await api('POST', `/api/eventos/${e.id}/contribuicoes`, { convidadoId: f.get('convidadoId'), valor })), 'Contribuição registrada e aprovada.')) form.reset();
   }
+  const { abertos, lista } = pagamentosDe({ e, setDados }, 'O valor só entra na vaquinha depois que você aprovar. Confira antes se o dinheiro chegou.');
   return (
     <>
+      {abertos}
       <Papel>
         <h2 className="text-xl">Contribuições</h2>
         <p className="mb-2 text-lapis">Só quem gere vê quanto cada um deu. Viu o comprovante no WhatsApp ou o dinheiro na conta? Toque em <strong>Aprovar</strong>.</p>
-        {e.pagamentos.length ? <Pagamentos lista={e.pagamentos} url={(p) => `/api/pagamentos/${p}`} anexo={(a) => `/api/anexos/${a}`} setDados={setDados} travado={!vale} /> : <p>Ninguém informou um valor ainda. Envie o link pessoal de cada um.</p>}
+        {e.pagamentos.length ? lista : <p>Ninguém informou um valor ainda. Envie o link pessoal de cada um.</p>}
         {vale && semPagar.length > 0 && (
           <form onSubmit={registrar} className="mt-3 space-y-3 border-t border-linha pt-4">
             <p className="font-semibold">Alguém pagou sem usar o link?</p>

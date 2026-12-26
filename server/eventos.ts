@@ -4,7 +4,7 @@ import { mestreJoga, type Jogo } from '../shared/jogos.ts';
 import type { Categoria, Contem, TipoEvento } from '../shared/modulos.ts';
 import type { Time } from '../shared/times.ts';
 import { avisar, avisarCada } from './avisos.ts';
-import { nomePublico } from './boloes.ts';
+import { carregarPedidos, exigirSemPedidos, nomePublico } from './boloes.ts';
 import type { Consulta, Linha } from './db.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { MESMO_TELEFONE } from './pelo-link.ts';
@@ -69,8 +69,9 @@ export async function carregarEvento(q: Consulta, id: string) {
   const itens = await q('SELECT id, categoria, nome, quantidade, responsavel_id, compra, contem FROM itens WHERE evento_id = $1 ORDER BY ordem', [id]);
   const despesas = await q(`SELECT d.id, d.convidado_id, d.descricao, d.valor, (SELECT coalesce(json_agg(json_build_object('id', a.id, 'mime', a.mime, 'em', a.criado_em) ORDER BY a.criado_em), '[]') FROM anexos a WHERE a.despesa_id = d.id) AS notas
     FROM despesas d WHERE d.evento_id = $1 ORDER BY d.criado_em, d.id`, [id]);
-  const pagamentos = await q(`SELECT p.*, (SELECT coalesce(json_agg(json_build_object('id', a.id, 'mime', a.mime, 'em', a.criado_em) ORDER BY a.criado_em DESC), '[]') FROM anexos a WHERE a.pagamento_id = p.id) AS comprovantes
+  const pagamentos = await q(`SELECT p.*, (SELECT coalesce(json_agg(json_build_object('id', a.id, 'mime', a.mime, 'em', a.criado_em) ORDER BY a.criado_em DESC), '[]') FROM anexos a WHERE a.pagamento_id = p.id AND a.pedido_id IS NULL) AS comprovantes
     FROM pagamentos p WHERE p.evento_id = $1`, [id]);
+  const pedidos = await carregarPedidos(q, 'evento', id);
   const presentes = await q(`SELECT p.id, p.nome, p.link, p.retirado, p.dividir, (SELECT coalesce(json_agg(r.convidado_id), '[]') FROM reservas r WHERE r.presente_id = p.id) AS reservas FROM presentes p WHERE p.evento_id = $1 ORDER BY p.ordem`, [id]);
   const restricoes = await q('SELECT id, de_id, para_id, grupo FROM restricoes_sorteio WHERE evento_id = $1', [id]);
   const historico = await q('SELECT autor, texto, em FROM historico_eventos WHERE evento_id = $1 ORDER BY id DESC', [id]);
@@ -134,6 +135,7 @@ export async function carregarEvento(q: Consulta, id: string) {
       id: p.id as string, deId: p.de_id as string, de: nomeDe(p.de_id)!, paraId: p.para_id as string | null, para: nomeDe(p.para_id), valor: p.valor as number,
       situacao: p.situacao as 'pendente' | 'em_analise' | 'pago', motivoRecusa: p.motivo_recusa as string, pagoEm: p.pago_em as Date | null,
       comprovantes: p.comprovantes as { id: string; mime: string; em: string }[],
+      pedidos: pedidos(p.id),
     })).sort((a, b) => a.de.localeCompare(b.de)),
     arrecadado: soma(pagos, (p) => p.valor), gasto: soma(despesas.filter((d) => !d.convidado_id), (d) => d.valor),
     presentes: presentes.map((p) => ({ id: p.id as string, nome: p.nome as string, link: p.link as string, reservas: p.reservas as string[], dividir: p.dividir as boolean, retirado: p.retirado as boolean })),
@@ -196,13 +198,27 @@ export function visaoGeral(e: EventoCompleto) {
 }
 export type EventoGeral = ReturnType<typeof visaoGeral>;
 
+/** Pagamento em que as cotas a mais desta pessoa vão somar: o maior dos que ela fez. Ou o motivo de ela não poder pedir agora. */
+export function paraMaisCotas(e: EventoCompleto, id: string): EventoCompleto['pagamentos'][number] | string {
+  const vaquinha = e.modulo === 'vaquinha';
+  if (e.status !== 'marcado' && (vaquinha || e.status !== 'encerrado')) return `Este evento está ${e.status} e não aceita mais cotas.`;
+  const meus = e.pagamentos.filter((p) => p.deId === id).sort((a, b) => b.valor - a.valor || a.id.localeCompare(b.id));
+  if (!meus.length || meus.some((p) => p.situacao !== 'pago')) return 'Dá para pedir mais cotas depois que o seu pagamento for confirmado.';
+  if (meus.some((p) => p.pedidos.some((d) => d.situacao === 'aberto'))) return 'Você já tem um pedido esperando resposta.';
+  return vaquinha || e.contas.porAdulto ? meus[0]! : 'A parte de cada um é menor que um centavo. Fale com quem organiza.';
+}
+
 /** Página pessoal. `verReservas` é falso para o aniversariante, inclusive quando ele abre o link de outra pessoa. */
 export function visaoConvidado(e: EventoCompleto, id: string, verReservas: boolean) {
   const c = e.convidados.find((x) => x.id === id)!;
   const conta = e.contas.partes.find((p) => p.id === id)!;
   const homenageado = c.pessoaId === e.homenageadoId;
   const reservas = verReservas && !homenageado;
-  const pix = (p: EventoCompleto['pagamentos'][number]) => (p.paraId ? e.convidados.find((x) => x.id === p.paraId)!.pix : e.pixEvento);
+  const destino = (p: EventoCompleto['pagamentos'][number]) => {
+    const k = p.paraId ? e.convidados.find((x) => x.id === p.paraId)!.pix : e.pixEvento;
+    return { para: p.para ?? k?.pixTitular ?? '', pix: k && { chave: k.pixChave, titular: k.pixTitular, cidade: k.pixCidade } };
+  };
+  const mais = paraMaisCotas(e, id);
   return {
     ...visaoGeral(e),
     eu: {
@@ -222,18 +238,17 @@ export function visaoConvidado(e: EventoCompleto, id: string, verReservas: boole
       /** Reservados por quem aceita dividir o valor. */
       abertas: e.presentes.filter((p) => p.dividir && p.reservas.length && !p.reservas.includes(id)).map((p) => ({ id: p.id, com: nomes(e, p.reservas) })),
     } : null,
-    devo: e.pagamentos.filter((p) => p.deId === id).map((p) => {
-      const k = pix(p);
-      return { id: p.id, para: p.para ?? k?.pixTitular ?? '', valor: p.valor, situacao: p.situacao, motivoRecusa: p.motivoRecusa, comprovantes: p.comprovantes, pix: k && { chave: k.pixChave, titular: k.pixTitular, cidade: k.pixCidade } };
-    }),
-    recebo: e.pagamentos.filter((p) => p.paraId === id).map((p) => ({ id: p.id, de: p.de, valor: p.valor, situacao: p.situacao, comprovantes: p.comprovantes })),
+    devo: e.pagamentos.filter((p) => p.deId === id).map((p) => ({ id: p.id, ...destino(p), valor: p.valor, situacao: p.situacao, motivoRecusa: p.motivoRecusa, comprovantes: p.comprovantes, pedidos: p.pedidos })),
+    recebo: e.pagamentos.filter((p) => p.paraId === id).map((p) => ({ id: p.id, de: p.de, valor: p.valor, situacao: p.situacao, comprovantes: p.comprovantes, pedidos: p.pedidos.filter((d) => d.situacao !== 'recusado') })),
+    /** Depois de pagar, dá para pedir mais cotas. Uma cota é a parte de um adulto; na vaquinha, sem `valorCota`, o valor é livre. Nulo quando não dá. */
+    maisCotas: typeof mais === 'string' ? null : { ...destino(mais), valorCota: e.modulo === 'vaquinha' ? null : e.contas.porAdulto },
     /** Lista de desejos de todos: mostrar só a de quem você tirou entregaria o par. */
     desejos: e.modulo === 'amigo' ? e.convidados.filter((x) => x.resposta === 'vou' && x.desejos).map((x) => ({ nome: nomePublico(x.nome), desejos: x.desejos })) : [],
   };
 }
 export type EventoConvidado = ReturnType<typeof visaoConvidado>;
 
-const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
+export const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
 
 /** Fecha as contas: congela presença e despesas e grava o menor número de transferências. */
 export async function fecharContas(q: Consulta, evento: Linha, autor: string, menos: string | null = null) {
@@ -312,7 +327,7 @@ export async function removerDespesa(q: Consulta, evento: Linha, id: string, aut
 
 /** Confirma, recusa ou desfaz um pagamento. Vale para o acerto de contas e para a vaquinha. `menos` é a conta de quem confere. */
 export async function mudarPagamento(q: Consulta, evento: Linha, id: string, acao: 'confirmar' | 'recusar' | 'desfazer', motivo: string, autor: string, menos: string | null = null, recebedor?: string) {
-  const [p] = await q(`SELECT pg.*, a.nome AS de, a.id AS pessoa_id, EXISTS (SELECT 1 FROM anexos x WHERE x.pagamento_id = pg.id) AS anexo FROM pagamentos pg JOIN convidados c ON c.id = pg.de_id JOIN pessoas a ON a.id = c.pessoa_id
+  const [p] = await q(`SELECT pg.*, a.nome AS de, a.id AS pessoa_id, EXISTS (SELECT 1 FROM anexos x WHERE x.pagamento_id = pg.id AND x.pedido_id IS NULL) AS anexo FROM pagamentos pg JOIN convidados c ON c.id = pg.de_id JOIN pessoas a ON a.id = c.pessoa_id
     WHERE pg.id = $1 AND pg.evento_id = $2 AND ($3::uuid IS NULL OR pg.para_id = $3)`, [id, evento.id, recebedor ?? null]);
   if (!p) throw naoEncontrado('Pagamento');
   const nome = nomePublico(p.de);
@@ -333,6 +348,7 @@ export async function mudarPagamento(q: Consulta, evento: Linha, id: string, aca
     await contar('recusado', `O comprovante não foi aceito: ${motivo}`);
   } else {
     if (p.situacao !== 'pago') throw new Aviso('Este pagamento não está confirmado.', 409);
+    await exigirSemPedidos(q, id);
     await q(`UPDATE pagamentos SET situacao = 'pendente', pago_em = NULL WHERE id = $1`, [id]);
     await anotar(q, evento.id, autor, `Desfez a confirmação do pagamento de ${nome}${valor}.`);
   }
@@ -363,7 +379,9 @@ const SQL_EVENTOS = `SELECT e.id, e.modulo, e.titulo, e.em, e.local, e.status, e
     (SELECT count(*) FROM convidados c WHERE c.evento_id = e.id AND c.resposta IS NULL) AS "semResposta",
     (SELECT coalesce(sum(p.valor), 0) FROM pagamentos p WHERE p.evento_id = e.id AND p.situacao = 'pago')::int AS arrecadado,
     (SELECT count(*) FROM pagamentos p WHERE p.evento_id = e.id AND p.situacao = 'em_analise' AND (p.para_id = eu.id OR m.papel = 'admin' OR e.organizador_id = $1)) AS "emAnalise",
-    (SELECT coalesce(sum(p.valor), 0) FROM pagamentos p WHERE p.evento_id = e.id AND p.situacao = 'pendente' AND p.de_id = eu.id)::int AS devo
+    (SELECT count(*) FROM pedidos_cota d WHERE d.evento_id = e.id AND d.situacao = 'aberto' AND e.status <> 'cancelado' AND (m.papel = 'admin' OR e.organizador_id = $1 OR k.mestre_id = m.id)) AS pedidos,
+    (SELECT coalesce(sum(p.valor), 0) FROM pagamentos p WHERE p.evento_id = e.id AND p.situacao = 'pendente' AND p.de_id = eu.id)::int AS devo,
+    (SELECT coalesce(sum(d.valor), 0) FROM pedidos_cota d JOIN pagamentos p ON p.id = d.pagamento_id WHERE d.evento_id = e.id AND p.de_id = eu.id AND d.situacao = 'aberto' AND e.status <> 'cancelado' AND NOT EXISTS (SELECT 1 FROM anexos a WHERE a.pedido_id = d.id))::int AS extra
   FROM eventos e JOIN turmas t ON t.id = e.turma_id JOIN pessoas m ON m.turma_id = t.id AND m.usuario_id = $1
   LEFT JOIN campanhas k ON k.id = e.campanha_id LEFT JOIN convidados eu ON eu.evento_id = e.id AND eu.pessoa_id = m.id
   LEFT JOIN pessoas o ON o.turma_id = e.turma_id AND o.usuario_id = e.organizador_id LEFT JOIN pessoas me ON me.id = k.mestre_id
@@ -377,7 +395,7 @@ export interface ResumoEvento {
   /** Link pessoal. Nos jogos é o do jogador, que reúne todas as datas. */
   meuToken: string | null; /** Link pessoal só desta data, onde ficam os gastos e o acerto. */ tokenNaData: string | null;
   minhaResposta: Resposta | null; responderAte: string | null; contasFechadas: boolean; sorteado: boolean; verSorteio: boolean;
-  meta: number | null; minimo: number | null; maximo: number | null; /** Meu lugar na fila de espera do jogo. */ espera: number | null; jogo: Jogo | null; sistema: string | null; souMestre: boolean | null; convidados: number; vao: number; jogadores: number; semResposta: number; arrecadado: number; emAnalise: number; devo: number;
+  meta: number | null; minimo: number | null; maximo: number | null; /** Meu lugar na fila de espera do jogo. */ espera: number | null; jogo: Jogo | null; sistema: string | null; souMestre: boolean | null; convidados: number; vao: number; jogadores: number; semResposta: number; arrecadado: number; emAnalise: number; /** Pedidos de cotas a mais que esperam a resposta desta conta. */ pedidos: number; devo: number; /** Valor das cotas a mais que esta conta pediu e ainda está sem comprovante. */ extra: number;
 }
 /** Uma campanha tem oito sessões criadas: a agenda mostra só a próxima de cada uma. */
 export async function listarEventos(q: Consulta, usuarioId: string, tipos: TipoEvento[]): Promise<ResumoEvento[]> {
@@ -386,7 +404,7 @@ export async function listarEventos(q: Consulta, usuarioId: string, tipos: TipoE
   const doDia = Date.now() - 12 * 3600_000;
   return todos.filter((e) => {
     // Uma conta da quadra ou da pizza que ficou em aberto continua à vista de quem deve ou confere.
-    if (!e.campanhaId || e.devo || e.emAnalise) return true;
+    if (!e.campanhaId || e.devo || e.extra || e.emAnalise || e.pedidos) return true;
     if (e.status !== 'marcado' || +e.em < doDia || vistas.has(e.campanhaId)) return false;
     vistas.add(e.campanhaId);
     return true;

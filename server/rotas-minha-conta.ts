@@ -22,11 +22,14 @@ export async function rotasMinhaConta(app: FastifyInstance, { db, seguro }: { db
     const pagamentos = await db.q(`SELECT e.titulo AS evento, CASE WHEN p.usuario_id = $1 THEN 'paguei' ELSE 'recebi' END AS direcao, g.valor AS "valorEmCentavos", g.situacao, g.pago_em AS "pagoEm"
       FROM pagamentos g JOIN eventos e ON e.id = g.evento_id JOIN convidados d ON d.id = g.de_id JOIN pessoas p ON p.id = d.pessoa_id
         LEFT JOIN convidados r ON r.id = g.para_id LEFT JOIN pessoas o ON o.id = r.pessoa_id WHERE p.usuario_id = $1 OR o.usuario_id = $1 ORDER BY e.em`, eu);
+    const cotasAMais = await db.q(`SELECT coalesce(b.titulo, e.titulo) AS titulo, d.cotas, d.valor AS "valorEmCentavos", d.situacao, d.criado_em AS "pedidoEm" FROM pedidos_cota d
+      LEFT JOIN boloes b ON b.id = d.bolao_id LEFT JOIN participacoes x ON x.id = d.participacao_id LEFT JOIN eventos e ON e.id = d.evento_id LEFT JOIN pagamentos g ON g.id = d.pagamento_id LEFT JOIN convidados c ON c.id = g.de_id
+      JOIN pessoas p ON p.id = coalesce(x.pessoa_id, c.pessoa_id) WHERE p.usuario_id = $1 ORDER BY d.criado_em`, eu);
     const jogos = await db.q(`SELECT t.nome AS turma, k.nome AS jogo, j.personagem FROM campanha_jogadores j JOIN campanhas k ON k.id = j.campanha_id JOIN turmas t ON t.id = k.turma_id JOIN pessoas p ON p.id = j.pessoa_id WHERE p.usuario_id = $1 ORDER BY k.nome`, eu);
     const enquetes = await db.q(`SELECT x.titulo AS enquete, d.em AS data, y.voto FROM enquete_votos y JOIN enquete_votantes v ON v.id = y.votante_id JOIN enquete_datas d ON d.id = y.data_id JOIN enquetes x ON x.id = y.enquete_id
       JOIN pessoas p ON p.id = v.pessoa_id WHERE p.usuario_id = $1 ORDER BY x.criado_em, d.em`, eu);
     reply.header('Content-Disposition', 'attachment; filename="meus-dados-bora.json"');
-    return { geradoEm: new Date().toISOString(), conta, turmas, boloes, eventos, pagamentos, jogos, enquetes };
+    return { geradoEm: new Date().toISOString(), conta, turmas, boloes, eventos, pagamentos, cotasAMais, jogos, enquetes };
   });
 
   /** O nome continua no histórico das turmas. Contato, aniversário, restrição alimentar e desejos somem. */
@@ -52,7 +55,8 @@ export async function rotasMinhaConta(app: FastifyInstance, { db, seguro }: { db
       // Sem isto, bastaria criar um PIN no lugar de quem saiu para ver o par do amigo secreto.
       await q(`UPDATE convidados SET pin_hash = coalesce(pin_hash, '-'), pin_erros = ${PIN_MAXIMO} WHERE tirou IS NOT NULL AND ${meus}`, [u.id]);
       // A chave Pix fica só onde alguém ainda precisa dela para pagar.
-      await q(`UPDATE convidados c SET pix_tipo = NULL, pix_chave = NULL, pix_titular = '', pix_cidade = '' WHERE ${meus} AND NOT EXISTS (SELECT 1 FROM pagamentos g WHERE g.para_id = c.id AND g.situacao <> 'pago')`, [u.id]);
+      await q(`UPDATE convidados c SET pix_tipo = NULL, pix_chave = NULL, pix_titular = '', pix_cidade = '' WHERE ${meus} AND NOT EXISTS (SELECT 1 FROM pagamentos g WHERE g.para_id = c.id
+        AND (g.situacao <> 'pago' OR EXISTS (SELECT 1 FROM pedidos_cota d WHERE d.pagamento_id = g.id AND d.situacao = 'aberto')))`, [u.id]);
       await q(`UPDATE pessoas SET usuario_id = NULL, papel = 'membro', ativo = false, telefone = '', email = '', observacao = '', nasc_dia = NULL, nasc_mes = NULL, nasc_ano = NULL WHERE usuario_id = $1`, [u.id]);
       await q('DELETE FROM usuarios WHERE id = $1', [u.id]);
     });

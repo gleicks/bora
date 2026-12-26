@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { MAX_COTAS } from '../shared/entrada.ts';
 import { termos } from '../shared/jogos.ts';
 import { moduloDe, type Contem, type Modulo } from '../shared/modulos.ts';
 import { enviarArquivo, gravarAnexo } from './arquivos.ts';
@@ -10,10 +11,11 @@ import { cifrar, decifrar } from './cofre.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
 import { acharEvento, verEntrada } from './entrada.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
-import { anotar, apagarNota, carregarEvento, COM_ITENS, guardarNota, incluirDespesa, mudarPagamento, removerDespesa, travarEvento, visaoConvidado, visaoGeral } from './eventos.ts';
+import { anotar, apagarNota, carregarEvento, COM_ITENS, guardarNota, incluirDespesa, mudarPagamento, paraMaisCotas, removerDespesa, travarEvento, visaoConvidado, visaoGeral } from './eventos.ts';
+import { desistirDoPedido, enviarComprovanteDoPedido, pedirMais } from './pedidos.ts';
 import { responder, type CorpoPresenca } from './presenca.ts';
 import {
-  camposContem, camposDespesa, camposItem, camposPagamento, camposPixProprio, camposPresenca, dizerContem, enderecoWeb, incluirItens, incluirPresente, inteiro, objeto, retirarPresente, texto, trocarPix, uuid,
+  camposContem, camposDespesa, camposItem, camposPagamento, camposPixProprio, camposPresenca, dizerContem, enderecoWeb, incluirItens, incluirPresente, inteiro, objeto, retirarPresente, texto, trocarPix, uuid, VALOR_MAX,
   type CorpoItem, type CorpoPagamento,
 } from './rotas-eventos.ts';
 import type { CorpoPix } from './rotas-turmas.ts';
@@ -133,7 +135,7 @@ export async function rotasConvidados(app: FastifyInstance, { db, modulos }: { d
   }));
 
   app.post<TId>(`${url}/pagamentos/:id/comprovante`, { schema: { params }, config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, (req) => alterar(req, VALENDO, async (q, e, c) => {
-    const [p] = await q(`SELECT g.situacao, g.valor, (SELECT count(*) FROM anexos a WHERE a.pagamento_id = g.id) AS enviados, r.id AS recebe, r.usuario_id IS NOT NULL AS confere
+    const [p] = await q(`SELECT g.situacao, g.valor, (SELECT count(*) FROM anexos a WHERE a.pagamento_id = g.id AND a.pedido_id IS NULL) AS enviados, r.id AS recebe, r.usuario_id IS NOT NULL AS confere
       FROM pagamentos g LEFT JOIN convidados x ON x.id = g.para_id LEFT JOIN pessoas r ON r.id = x.pessoa_id WHERE g.id = $1 AND g.de_id = $2`, [req.params.id, c.id]);
     if (!p) throw naoEncontrado('Pagamento');
     if (p.situacao === 'pago') throw new Aviso('Seu pagamento já foi confirmado.', 409);
@@ -144,6 +146,23 @@ export async function rotasConvidados(app: FastifyInstance, { db, modulos }: { d
     // Quem recebe confere. Sem conta, essa pessoa não é avisada, e quem organiza confere no lugar dela.
     await avisar(q, p.confere ? [p.recebe] : await quemOrganiza(q, e.organizador_id), { evento: e.id, gerir: !p.confere, chave: `comprovante:${req.params.id}:${p.enviados}`, titulo: e.titulo, texto: `${c.nome} enviou um comprovante. Falta você conferir.` });
   }));
+  // Cotas a mais, depois do acerto pago. O comprovante do valor novo pode ir junto, no corpo do pedido. Só quem organiza aprova.
+  const envio = { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } };
+  const quanto = objeto({ cotas: { enum: Array.from({ length: MAX_COTAS }, (_, i) => String(i + 1)) }, valor: { type: 'string', pattern: '^[1-9][0-9]{0,7}$' } });
+  app.post<T & { Querystring: { cotas?: string; valor?: string } }>(`${url}/pedidos`, { schema: { params, querystring: quanto }, ...envio }, (req) => alterar(req, VALENDO, async (q, e, c) => {
+    // Na vaquinha o valor é livre. No resto, uma cota é a parte de um adulto.
+    const livre = e.modulo === 'vaquinha';
+    const { cotas, valor } = req.query;
+    if (livre ? !valor || cotas : !cotas || valor) throw new Aviso(livre ? 'Escreva quanto você quer dar a mais.' : 'Escolha quantas cotas você quer a mais.');
+    const evento = await carregarEvento(q, e.id);
+    const alvo = paraMaisCotas(evento, c.id);
+    if (typeof alvo === 'string') throw new Aviso(alvo, 409);
+    const total = livre ? Number(valor) : Number(cotas) * evento.contas.porAdulto;
+    if (total > VALOR_MAX) throw new Aviso('O valor deste pedido passa do limite. Fale com quem organiza.');
+    await pedirMais(q, { tipo: 'evento', linha: e }, { alvo: alvo.id, nome: c.nome, cotas: livre ? null : Number(cotas), valor: total, corpo: req.body });
+  }));
+  app.post<TId>(`${url}/pedidos/:id/comprovante`, { schema: { params }, ...envio }, (req) => alterar(req, VALENDO, (q, e, c) => enviarComprovanteDoPedido(q, { tipo: 'evento', linha: e }, req.params.id, c.id, req.body)));
+  app.delete<TId>(`${url}/pedidos/:id`, { schema: { params } }, (req) => alterar(req, VALENDO, (q, e, c) => desistirDoPedido(q, { tipo: 'evento', linha: e }, req.params.id, c.id)));
   /** Quem recebe confere o próprio dinheiro, sem depender do organizador. */
   app.post<TId & { Body: CorpoPagamento }>(`${url}/pagamentos/:id`, { schema: { params, body: camposPagamento } },
     (req) => alterar(req, VALENDO, (q, e, c) => mudarPagamento(q, e, req.params.id, req.body.acao, req.body.motivo?.trim() ?? '', c.nome, c.usuarioId, c.id)));

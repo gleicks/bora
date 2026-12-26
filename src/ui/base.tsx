@@ -193,8 +193,12 @@ const SITUACOES = {
   em_analise: ['Em conferência', 'bg-analise-claro text-analise', Clock],
   pendente: ['Falta pagar', 'bg-falta-claro text-falta', Minus],
   fora: ['Ficou fora', 'bg-balcao text-lapis', Minus],
+  // Pedidos de cotas a mais.
+  aberto: ['Espera resposta', 'bg-analise-claro text-analise', Clock],
+  aprovado: ['Aprovado', 'bg-pago-claro text-pago', Check],
+  recusado: ['Não aprovado', 'bg-falta-claro text-falta', Minus],
 } as const;
-export function Situacao({ pagamento, encerrado }: { pagamento: 'pago' | 'em_analise' | 'pendente'; encerrado: boolean }) {
+export function Situacao({ pagamento, encerrado }: { pagamento: Exclude<keyof typeof SITUACOES, 'fora'>; encerrado?: boolean }) {
   const [nome, cor, Icone] = SITUACOES[encerrado && pagamento !== 'pago' ? 'fora' : pagamento];
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-[0.9375rem] font-semibold whitespace-nowrap ${cor}`}>

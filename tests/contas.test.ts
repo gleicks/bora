@@ -90,6 +90,9 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
   await ok(dono, 'POST', `/api/turmas/${turma}/enquetes`, { titulo: 'Quando?', datas: [daqui(48), daqui(72)] });
   const enquete = (await db.q('SELECT id FROM enquetes WHERE turma_id = $1', [turma]))[0]!.id;
 
+  const pedido = async (campos: string, ids: string[]) => (await db.q(`INSERT INTO pedidos_cota (turma_id, ${campos}, cotas, valor) VALUES ($1, $2, $3, 1, 100) RETURNING id`, [turma, ...ids]))[0]!.id as string;
+  const [noBolao, noEvento] = [await pedido('bolao_id, participacao_id', [b, p]), await pedido('evento_id, pagamento_id', [vaquinha, pg.id])];
+
   // [endereço, corpo, o que o membro recebe]
   const DE_TURMA: Record<string, [string, unknown, number]> = {
     'GET /api/turmas/:id': [turma, undefined, 200],
@@ -120,6 +123,8 @@ test('toda rota de turma recusa conta de fora, e membro só mexe no que organiza
     'POST /api/participacoes/:id/pagamento': [p, { acao: 'confirmar' }, 403],
     'POST /api/participacoes/:id/comprovante': [p, PNG, 403],
     'POST /api/participacoes/:id/premio': [p, { pago: true }, 403],
+    'POST /api/boloes/pedidos/:id': [noBolao, { acao: 'aprovar' }, 403],
+    'POST /api/eventos/pedidos/:id': [noEvento, { acao: 'aprovar' }, 403],
     'DELETE /api/jogos/:id': [x.jogos[0].id, undefined, 403],
     'GET /api/arquivos/:id': [x.bilhetes[0].id, undefined, 403],
     'DELETE /api/arquivos/:id': [x.bilhetes[0].id, undefined, 403],

@@ -84,13 +84,15 @@ async function exigirOutroAdmin(q: Consulta, turmaId: string, pessoaId: string) 
 }
 
 /** Resumo dos bolões das turmas de uma conta ($1). Quem não gere recebe só o caminho para a página de participante. */
-const SQL_BOLOES = `SELECT x.*, CASE WHEN x.gere THEN x.analise END AS "emAnalise" FROM (
+const SQL_BOLOES = `SELECT x.*, CASE WHEN x.gere THEN x.analise END AS "emAnalise", CASE WHEN x.gere THEN x.esperam END AS pedidos FROM (
   SELECT b.id, b.token, b.titulo, b.loteria, b.concurso, b.sorteio_em AS "sorteioEm", b.pagar_ate AS "pagarAte",
     b.valor_cota AS "valorCota", b.status, b.premio, (SELECT o.nome FROM pessoas o WHERE o.turma_id = b.turma_id AND o.usuario_id = b.organizador_id) AS organizador, t.id AS "turmaId", t.nome AS turma,
     coalesce(m.papel = 'admin' OR b.organizador_id = $1, false) AS gere, eu.token AS "meuToken", eu.pagamento AS "meuPagamento",
+    (SELECT coalesce(sum(d.valor), 0) FROM pedidos_cota d WHERE d.participacao_id = eu.id AND d.situacao = 'aberto' AND b.status = 'aberto' AND NOT EXISTS (SELECT 1 FROM arquivos a WHERE a.pedido_id = d.id))::int AS extra,
     (SELECT count(*) FROM participacoes p WHERE p.bolao_id = b.id) AS pessoas,
     (SELECT count(*) FROM participacoes p WHERE p.bolao_id = b.id AND p.pagamento = 'pago') AS pagos,
     (SELECT count(*) FROM participacoes p WHERE p.bolao_id = b.id AND p.pagamento = 'em_analise') AS analise,
+    (SELECT count(*) FROM pedidos_cota d WHERE d.bolao_id = b.id AND d.situacao = 'aberto' AND b.status = 'aberto') AS esperam,
     (SELECT coalesce(sum(p.cotas), 0) FROM participacoes p WHERE p.bolao_id = b.id AND p.pagamento = 'pago') AS "cotasPagas",
     (SELECT count(*) FROM jogos j WHERE j.bolao_id = b.id) AS jogos
   FROM boloes b JOIN turmas t ON t.id = b.turma_id JOIN pessoas m ON m.turma_id = t.id AND m.usuario_id = $1

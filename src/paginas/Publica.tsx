@@ -1,22 +1,22 @@
-import { ArrowLeft, Copy } from 'lucide-react';
-import QRCode from 'qrcode';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { useEffect } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { BolaoCompleto, BolaoPublico } from '../../server/boloes.ts';
 import type { Entrada } from '../../server/entrada.ts';
 import { MAX_COTAS } from '../../shared/entrada.ts';
-import { pixCopiaECola } from '../../shared/pix.ts';
 import { api, useDados } from '../api.ts';
 import { diaHora, plural, reais } from '../formato.ts';
 import { DE_ONDE } from '../links.ts';
-import { Carregando, Papel, Situacao, useAcao, useConfirmar, useCopiar } from '../ui/base.tsx';
+import { Carregando, Papel, Situacao, useAcao, useConfirmar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
 import { Cotas, esquecer, Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { linkInvalido } from '../ui/erro.tsx';
+import { MaisCotas } from '../ui/mais-cotas.tsx';
 import { Marca } from '../ui/marca.tsx';
+import { PagarPix } from '../ui/pix.tsx';
 
-type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes'> & { podeMudar: boolean };
+type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes' | 'pedidos'> & { podeMudar: boolean; podePedir: boolean };
 type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu; entrada?: Entrada };
 
 export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
@@ -75,7 +75,6 @@ export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
 }
 
 function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; url: string; setDados: (b: Pagina) => void; recarregar: () => Promise<void> }) {
-  const copiar = useCopiar();
   const ir = useNavigate();
   const confirmar = useConfirmar();
   const { ocupado, executar } = useAcao();
@@ -83,10 +82,7 @@ function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; u
     if (!await confirmar({ titulo: 'Sair do bolão?', texto: 'O seu link pessoal deixa de abrir. Para voltar, entre de novo pelo link do bolão.', acao: 'Sair do bolão' })) return;
     void executar(async () => { await api('DELETE', url); esquecer(url.replace('/api/publico/participacao', '/p')); await ir(`/b/${b.token}`, { replace: true }); }, 'Você saiu do bolão.');
   }
-  const [qr, setQr] = useState('');
   const pagar = b.status === 'aberto' && eu.pagamento !== 'pago';
-  const codigo = useMemo(() => (b.pix ? pixCopiaECola({ ...b.pix, centavos: eu.valor }) : ''), [b.pix, eu.valor]);
-  useEffect(() => { if (codigo && pagar) QRCode.toDataURL(codigo, { margin: 1, width: 440 }).then(setQr, () => setQr('')); }, [codigo, pagar]);
   const enviar = (texto: string, principal: boolean) => <BotaoEnviar url={`${url}/comprovante`} pronto={setDados} sucesso="Comprovante enviado. O organizador vai conferir." principal={principal}>{texto}</BotaoEnviar>;
   return (
     <Papel className="border-2! border-caneta!">
@@ -107,13 +103,7 @@ function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; u
           <ol className="mt-5 grid gap-6 sm:grid-cols-2">
             <li>
               <h3 className="mb-2 text-lg">1. Pague até {diaHora(b.pagarAte)}</h3>
-              {b.pix ? (
-                <div className="space-y-3">
-                  {qr && <img src={qr} alt="QR Code do Pix" className="hidden size-44 sm:block" />}
-                  <p>Pix para <strong>{b.pix.titular}</strong>.<br /><span className="text-lapis [overflow-wrap:anywhere]">Chave {b.pix.chave}</span></p>
-                  <button type="button" className="botao botao-principal w-full" onClick={() => void copiar(codigo, 'Código Pix copiado. Cole no aplicativo do banco.')}><Copy size={18} aria-hidden /> Copiar código Pix</button>
-                </div>
-              ) : <p>O organizador ainda não cadastrou a chave Pix. Combine o pagamento direto com ele.</p>}
+              {b.pix ? <PagarPix pix={b.pix} centavos={eu.valor} /> : <p>O organizador ainda não cadastrou a chave Pix. Combine o pagamento direto com ele.</p>}
             </li>
             <li>
               <h3 className="mb-2 text-lg">2. Envie o comprovante</h3>
@@ -123,6 +113,7 @@ function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; u
           </ol>
         </>
       )}
+      {b.status === 'aberto' && eu.pagamento === 'pago' && <MaisCotas url={url} pedidos={eu.pedidos} pode={eu.podePedir} valorCota={b.valorCota} pix={b.pix ?? null} pronto={setDados} />}
       {eu.podeMudar && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-linha pt-4">
           <Cotas valor={eu.cotas} max={Math.max(MAX_COTAS, eu.cotas)} disabled={ocupado} trocar={(cotas) => void executar(async () => { await api('PUT', `${url}/cotas`, { cotas }); await recarregar(); }, 'Cotas atualizadas.')} />

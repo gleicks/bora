@@ -5,11 +5,12 @@ import type { BolaoCompleto } from '../../server/boloes.ts';
 import { LOTERIAS } from '../../shared/loterias.ts';
 import { api, useDados } from '../api.ts';
 import { arquivo, RAIZ } from '../links.ts';
-import { centavos, diaHora, doCampo, linkWhatsApp, paraCampo, plural, reais, valorCampo } from '../formato.ts';
+import { centavos, diaHora, doCampo, emLista, linkWhatsApp, paraCampo, plural, reais, valorCampo } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, camposDoProximo, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado, type ProximoConcurso } from '../ui/bolao.tsx';
 import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
+import { Pedidos, PedidosAbertos } from '../ui/pedidos.tsx';
 import { DialogoJogos } from './DialogoJogos.tsx';
 import type { DadosTurma } from './Turma.tsx';
 import { NOME_FONTE } from './Resultados.tsx';
@@ -85,6 +86,8 @@ export function Bolao() {
   );
 }
 
+const RESPONDER = { url: (id: string) => `/api/boloes/pedidos/${id}`, anexo: (id: string) => `/api/arquivos/${id}` };
+
 type Props = { b: BolaoCompleto; setDados: (b: BolaoCompleto) => void };
 type PropsJanela = Props & { aoFechar: () => void };
 
@@ -132,6 +135,8 @@ function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou
   const ordem = { em_analise: 0, pendente: 1, pago: 2 };
   const lista = [...b.participacoes].sort((x, y) => (b.status === 'aberto' ? ordem[x.pagamento] - ordem[y.pagamento] : 0));
   return (
+    <>
+    {b.status === 'aberto' && <PedidosAbertos {...RESPONDER} setDados={setDados} ajuda="As cotas novas só contam depois que você aprovar. Confira antes se o dinheiro entrou na sua conta." lista={b.participacoes.flatMap((p) => p.pedidos.map((d) => ({ ...d, de: p.nome })))} />}
     <Papel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl">Participantes</h2>
@@ -168,6 +173,7 @@ function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou
         ))}
       </ul>
     </Papel>
+    </>
   );
 }
 
@@ -210,6 +216,8 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
             <div className="flex gap-2"><button type="button" className="botao" onClick={() => setRecusando(false)}>Voltar</button><button className="botao botao-principal flex-1" disabled={ocupado}>Pedir outro comprovante</button></div>
           </form>
         )}
+
+        {p.pedidos.length > 0 && <div className="border-t border-linha pt-5"><h3 className="text-lg">Cotas a mais</h3><Pedidos {...RESPONDER} url={aberto ? RESPONDER.url : undefined} setDados={setDados} lista={[...p.pedidos].reverse()} /></div>}
 
         <div className="grid gap-2 border-t border-linha pt-5 sm:grid-cols-2">
           {p.telefone && (p.premio > 0 || (aberto && p.pagamento === 'pendente')) && <a className="botao" target="_blank" rel="noreferrer" href={linkWhatsApp(p.telefone, p.premio > 0 ? mensagemPremio(b, p) : mensagemCobranca(b, p))}><MessageCircle size={18} aria-hidden /> Abrir WhatsApp</a>}
@@ -346,15 +354,17 @@ function Resultado({ b, passou, setDados }: Props & { passou: boolean }) {
 function Fechar({ b, aoFechar, setDados }: PropsJanela) {
   const { ocupado, executar } = useAcao();
   const fora = b.participacoes.filter((p) => p.pagamento !== 'pago');
+  const esperam = b.participacoes.filter((p) => p.pedidos.some((d) => d.situacao === 'aberto'));
   return (
     <Dialogo titulo="Fechar bolão" aoFechar={aoFechar}>
       <div className="space-y-4">
         <p>Ao fechar, jogos, cotas e pagamentos travam. Só dá para reabrir antes do sorteio, e o motivo fica no histórico.</p>
         <p><strong>{plural(b.totais.cotasPagas, 'cota paga', 'cotas pagas')}</strong> e <strong>{plural(b.jogos.length, 'jogo', 'jogos')}</strong>.</p>
         {fora.length > 0 && <div className="nota nota-erro"><p className="font-semibold">Sem pagamento aprovado, ficam fora do prêmio:</p><p>{fora.map((p) => p.nome).join(', ')}</p></div>}
+        {esperam.length > 0 && <p className="nota nota-alerta">Responda antes ao pedido de mais cotas de {emLista(esperam.map((p) => p.nome))}.</p>}
         {b.totais.saldo < 0 && <p className="nota nota-alerta">O valor arrecadado não cobre os jogos. Faltam {reais(-b.totais.saldo)}.</p>}
         {!b.bilhetes.length && <p className="nota nota-alerta">Ainda não há foto do bilhete oficial. Você pode publicá-la depois de fechar, de preferência antes do sorteio.</p>}
-        <button type="button" className="botao botao-principal w-full" disabled={ocupado} onClick={async () => { if (await executar(async () => setDados(await api('POST', `/api/boloes/${b.id}/fechar`)), 'Bolão fechado.')) aoFechar(); }}>Fechar bolão</button>
+        <button type="button" className="botao botao-principal w-full" disabled={ocupado || esperam.length > 0} onClick={async () => { if (await executar(async () => setDados(await api('POST', `/api/boloes/${b.id}/fechar`)), 'Bolão fechado.')) aoFechar(); }}>Fechar bolão</button>
       </div>
     </Dialogo>
   );

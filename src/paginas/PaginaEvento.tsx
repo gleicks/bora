@@ -1,22 +1,23 @@
-import { ArrowLeft, Copy, Gift, Plus, Send, Trash2 } from 'lucide-react';
-import QRCode from 'qrcode';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, Gift, Plus, Send, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import type { Entrada } from '../../server/entrada.ts';
 import type { EventoConvidado, EventoGeral } from '../../server/eventos.ts';
 import { termos } from '../../shared/jogos.ts';
 import { CATEGORIAS, semNinguem } from '../../shared/modulos.ts';
-import { pixCopiaECola } from '../../shared/pix.ts';
 import { api, useDados } from '../api.ts';
 import { centavos, diaHora, emLista, plural, reais, valorCampo } from '../formato.ts';
 import { DE_ONDE } from '../links.ts';
-import { Campo, Carregando, Papel, Situacao, useAcao, useAviso, useCopiar } from '../ui/base.tsx';
+import { Campo, Carregando, Papel, Situacao, useAcao, useAviso } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
 import { Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { linkInvalido } from '../ui/erro.tsx';
 import { acompanhantes, COM_CONTAS, COM_ITENS, Despesas, DialogoContem, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, PorNaAgenda, Presenca, QuemVai, ResponderPresenca, ResumoContas, textoContem, Times } from '../ui/evento.tsx';
+import { MaisCotas } from '../ui/mais-cotas.tsx';
 import { Marca } from '../ui/marca.tsx';
+import { nomePedido } from '../ui/pedidos.tsx';
+import { PagarPix } from '../ui/pix.tsx';
 import { FormDespesa, FormPresente, porCategoria } from './Evento.tsx';
 
 type Pessoal = EventoConvidado & { abrirPar: 'pin' | 'conta' | 'entrar' | 'criar_pin'; recadosNovos: number };
@@ -132,15 +133,13 @@ function MinhaResposta({ e, url, setDados }: Props) {
 // Dinheiro
 
 function Pagar({ p, url, setDados }: { p: Pessoal['devo'][number]; url: string; setDados: Props['setDados'] }) {
-  const copiar = useCopiar();
-  const [qr, setQr] = useState('');
-  const codigo = useMemo(() => (p.pix ? pixCopiaECola({ ...p.pix, centavos: p.valor }) : ''), [p.pix, p.valor]);
   const pagar = p.situacao === 'pendente';
-  useEffect(() => { if (codigo && pagar) QRCode.toDataURL(codigo, { margin: 1, width: 440 }).then(setQr, () => setQr('')); }, [codigo, pagar]);
+  const somados = p.pedidos.filter((d) => d.situacao === 'aprovado');
   const enviar = (texto: string) => <BotaoEnviar url={`${url}/pagamentos/${p.id}/comprovante`} pronto={setDados} sucesso="Comprovante enviado. Quem recebe vai conferir.">{texto}</BotaoEnviar>;
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-xl">{reais(p.valor)}{p.para && ` para ${p.para}`}</h3><Situacao pagamento={p.situacao} encerrado={false} /></div>
+      {somados.length > 0 && <p className="mt-1 text-lapis">Já somado: {emLista(somados.map((d) => `${nomePedido(d).toLowerCase()} (${reais(d.valor)})`))}.</p>}
       {p.situacao === 'em_analise' && <div className="mt-3 space-y-3"><p>Seu comprovante chegou e aguarda a conferência.</p>{enviar('Enviar outro comprovante')}</div>}
       {pagar && (
         <>
@@ -148,13 +147,7 @@ function Pagar({ p, url, setDados }: { p: Pessoal['devo'][number]; url: string; 
           <ol className="mt-4 grid gap-6 sm:grid-cols-2">
             <li>
               <h4 className="mb-2 text-lg font-bold">1. Pague pelo Pix</h4>
-              {p.pix ? (
-                <div className="space-y-3">
-                  {qr && <img src={qr} alt="QR Code do Pix" className="hidden size-44 sm:block" />}
-                  <p>Pix para <strong>{p.pix.titular || p.para}</strong>.<br /><span className="text-lapis [overflow-wrap:anywhere]">Chave {p.pix.chave}</span></p>
-                  <button type="button" className="botao botao-principal w-full" onClick={() => void copiar(codigo, 'Código Pix copiado. Cole no aplicativo do banco.')}><Copy size={18} aria-hidden /> Copiar código Pix</button>
-                </div>
-              ) : <p>{p.para} ainda não informou a chave Pix. Combine o pagamento direto.</p>}
+              {p.pix ? <PagarPix pix={p.pix} para={p.para} centavos={p.valor} /> : <p>{p.para} ainda não informou a chave Pix. Combine o pagamento direto.</p>}
             </li>
             <li><h4 className="mb-2 text-lg font-bold">2. Envie o comprovante</h4><p className="mb-3">{DE_ONDE} Só quem recebe e quem gere o evento veem.</p>{enviar('Enviar comprovante')}</li>
           </ol>
@@ -162,6 +155,13 @@ function Pagar({ p, url, setDados }: { p: Pessoal['devo'][number]; url: string; 
       )}
     </div>
   );
+}
+
+/** O dinheiro das cotas a mais vai para quem a pessoa já pagou. */
+function MaisNoEvento({ e, url, setDados }: Props) {
+  const destino = e.devo.find((p) => p.pedidos.some((d) => d.situacao === 'aberto')) ?? e.maisCotas;
+  const valorCota = e.modulo === 'vaquinha' ? null : e.contas.porAdulto;
+  return <MaisCotas url={url} pedidos={e.devo.flatMap((p) => p.pedidos).sort((a, b) => +new Date(a.em) - +new Date(b.em))} pode={Boolean(e.maisCotas)} valorCota={valorCota} explica="É a parte de um adulto, e a dos outros não muda." pix={destino?.pix ?? null} para={destino?.para ?? ''} pronto={setDados} />;
 }
 
 function Acerto({ e, url, setDados }: Props) {
@@ -173,9 +173,10 @@ function Acerto({ e, url, setDados }: Props) {
       <p className="mb-3 text-lapis">Sua parte é {reais(e.eu.parte)}, e você pagou {reais(e.eu.pagou)} em compras.</p>
       {!e.devo.length && !e.recebo.length && <p>Está tudo certo: você não paga nem recebe nada.</p>}
       <div className="space-y-6">{e.devo.map((p) => <Pagar key={p.id} p={p} url={url} setDados={setDados} />)}</div>
+      <MaisNoEvento e={e} url={url} setDados={setDados} />
       {e.recebo.length > 0 && (
         <>
-          <h3 className="text-lg">Você recebe</h3>
+          <h3 className={`text-lg ${e.devo.length ? 'mt-6' : ''}`}>Você recebe</h3>
           {e.eu.pix ? <p className="text-lapis">Na chave {e.eu.pix.pixChave}. <button type="button" className="link min-h-11" onClick={() => setPix(true)}>Trocar</button></p>
             : <div className="nota nota-alerta my-2"><p className="mb-2">Informe a sua chave Pix, para os amigos conseguirem pagar.</p><button type="button" className="botao botao-principal" onClick={() => setPix(true)}>Informar chave Pix</button></div>}
           <Pagamentos lista={e.recebo} url={(id) => `${url}/pagamentos/${id}`} anexo={(id) => `${url}/anexos/${id}`} setDados={setDados} />
@@ -202,7 +203,7 @@ function Contribuir({ e, url, setDados }: Props) {
       <h2 className="text-2xl">{e.eu.nome.split(' ')[0]}, {p?.situacao === 'pago' ? 'obrigado por participar' : 'quer participar?'}</h2>
       <p className="mt-1 mb-4">É surpresa: não comente com {e.homenageado?.split(' ')[0]}. Só quem organiza vê quanto você deu.</p>
       {e.status === 'marcado' && (!p || p.situacao === 'pendente') && <form key={sugerido} className="mb-5 flex flex-wrap items-end gap-2" onSubmit={enviar}><div className="w-44"><Campo rotulo="Quanto quer dar (R$)"><input className="campo" name="valor" inputMode="decimal" placeholder="50,00" defaultValue={sugerido ? valorCampo(sugerido) : ''} required /></Campo></div><button className={`botao ${p ? '' : 'botao-principal'}`} disabled={ocupado}>{p ? 'Mudar valor' : 'Continuar para o Pix'}</button></form>}
-      {p && e.status !== 'cancelado' && <Pagar p={p} url={url} setDados={setDados} />}
+      {p && e.status !== 'cancelado' && <><Pagar p={p} url={url} setDados={setDados} /><MaisNoEvento e={e} url={url} setDados={setDados} /></>}
     </Papel>
   );
 }

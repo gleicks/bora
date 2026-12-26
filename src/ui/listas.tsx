@@ -21,7 +21,7 @@ export function deEvento(e: ResumoEvento): Marcado {
   const Icone = e.jogo ? ICONES_JOGOS[e.jogo] : ICONES[e.modulo];
   const passo = passoEvento(e);
   // O jogo abre no grupo, que reúne as datas. Quando há dinheiro a acertar, abre direto na data.
-  const noGrupo = e.campanhaId && !e.devo && !e.emAnalise;
+  const noGrupo = e.campanhaId && !e.devo && !e.extra && !e.emAnalise && !e.pedidos;
   const gerir = noGrupo ? `/campanhas/${e.campanhaId}` : `/eventos/${e.id}`;
   const minha = noGrupo ? e.meuToken && `/m/${e.meuToken}` : e.tokenNaData && `/v/${e.tokenNaData}`;
   return {

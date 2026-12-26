@@ -12,6 +12,7 @@ import { arquivo, baixar, NO_APP } from '../links.ts';
 import { diaHora, diaLongo, emLista, falta, hora, plural, reais } from '../formato.ts';
 import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, type DadosPix } from './base.tsx';
 import { BotaoEnviar } from './enviar.tsx';
+import { Pedidos, type PedidoNaLista } from './pedidos.tsx';
 
 export const ICONES: Record<TipoEvento, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, festa: Cake, vaquinha: PiggyBank, jogo: Gamepad2 };
 export const ICONES_MODULOS: Record<Modulo, LucideIcon> = { churrasco: Flame, almoco: UtensilsCrossed, amigo: Gift, aniversario: Cake, boloes: Ticket, games: Gamepad2 };
@@ -196,12 +197,14 @@ export function Meta({ e }: { e: Qualquer }) {
   );
 }
 
-export interface PagamentoNaLista { id: string; de: string; para?: string | null; valor: number; situacao: 'pago' | 'em_analise' | 'pendente'; comprovantes: { id: string; mime: string; em: string }[] }
+export interface PagamentoNaLista { id: string; de: string; para?: string | null; valor: number; situacao: 'pago' | 'em_analise' | 'pendente'; comprovantes: { id: string; mime: string; em: string }[]; /** Cotas a mais: as aprovadas já estão no valor. */ pedidos: PedidoNaLista[] }
 /** Pagamentos a conferir. Serve ao organizador e a quem recebe pelo link pessoal, cada um com os seus endereços. */
-export function Pagamentos({ lista, url, anexo, setDados, travado }: { lista: PagamentoNaLista[]; url: (id: string) => string; anexo: (id: string) => string; setDados: (e: any) => void; travado?: boolean }) {
+export function Pagamentos({ lista, url, anexo, setDados, travado, responder }: { lista: PagamentoNaLista[]; url: (id: string) => string; anexo: (id: string) => string; setDados: (e: any) => void; travado?: boolean; /** Endereço de quem organiza para responder um pedido de cotas a mais. */ responder?: (id: string) => string }) {
   const { ocupado, executar } = useAcao();
   const [recusando, setRecusando] = useState<PagamentoNaLista | null>(null);
   const mudar = (id: string, corpo: object, sucesso: string) => executar(async () => setDados(await api('POST', url(id), corpo)), sucesso);
+  // Um pedido de cotas a mais prende o pagamento, e só quem organiza responde ao pedido.
+  const preso = (p: PagamentoNaLista) => !responder && p.situacao === 'pago' && p.pedidos.some((d) => d.situacao !== 'recusado');
   return (
     <>
       <ul className="divide-y divide-linha">
@@ -212,13 +215,14 @@ export function Pagamentos({ lista, url, anexo, setDados, travado }: { lista: Pa
               <p className="text-lapis">{reais(p.valor)}{p.comprovantes.map((c, i) => <span key={c.id}>, <a className="link" href={arquivo(anexo(c.id))} target="_blank" rel="noreferrer">{i ? 'comprovante anterior' : 'ver comprovante'}</a></span>)}</p>
             </div>
             <Situacao pagamento={p.situacao} encerrado={false} />
-            {!travado && (
+            {!travado && !preso(p) && (
               <div className="ml-auto flex flex-wrap gap-2">
                 {p.situacao === 'em_analise' && <button type="button" className="botao botao-pequeno" onClick={() => setRecusando(p)}>Pedir outro</button>}
                 {p.situacao === 'pago' ? <button type="button" className="botao botao-pequeno botao-perigo" disabled={ocupado} aria-label={`Desfazer pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'desfazer' }, 'Aprovação desfeita.')}>Desfazer</button>
                   : <button type="button" className={`botao botao-pequeno ${p.situacao === 'em_analise' ? 'botao-principal' : ''}`} disabled={ocupado} aria-label={`Aprovar pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'confirmar' }, `Pagamento de ${p.de} aprovado.`)}><Check size={18} aria-hidden /> Aprovar</button>}
               </div>
             )}
+            {p.pedidos.length > 0 && <div className="basis-full border-l-2 border-linha pl-4"><Pedidos lista={p.pedidos} url={travado ? undefined : responder} anexo={anexo} setDados={setDados} /></div>}
           </li>
         ))}
       </ul>
@@ -346,12 +350,18 @@ export function DialogoPix({ titulo, texto, pix, salvar, aoFechar }: { titulo: s
 
 // Agenda
 
+/** Para quem pediu cotas a mais e ainda não mandou o comprovante. */
+export const passoExtra = (valor: number) => ({ texto: `Pague ${reais(valor)} a mais`, urgente: true });
+
 /** O que esta pessoa precisa fazer agora. `pessoal` abre a página dela em vez da tela de quem gere. */
 export function passoEvento(e: ResumoEvento): { texto: string; urgente: boolean; pessoal?: boolean } {
   const passou = +new Date(e.em) < Date.now();
   if (e.status === 'cancelado') return { texto: 'Cancelado', urgente: false };
   if (e.devo) return { texto: `Pague ${reais(e.devo)}`, urgente: true, pessoal: true };
   if (e.emAnalise) return { texto: `Confira ${plural(e.emAnalise, 'comprovante', 'comprovantes')}`, urgente: true };
+  if (e.pedidos) return { texto: `Responda ${plural(e.pedidos, 'pedido', 'pedidos')}${e.modulo === 'vaquinha' ? '' : ' de cotas'}`, urgente: true };
+  // Vem depois dos pedidos, porque quem organiza aprova o próprio.
+  if (e.extra) return { ...passoExtra(e.extra), pessoal: true };
   if (e.status === 'encerrado') return { texto: 'Encerrado', urgente: false };
   if (e.verSorteio) return { texto: 'Veja quem você tirou', urgente: true, pessoal: true };
   if (e.modulo === 'vaquinha') return { texto: e.meta ? `${reais(e.arrecadado)} de ${reais(e.meta)}` : `${reais(e.arrecadado)} arrecadados`, urgente: false };
@@ -369,4 +379,4 @@ export function passoEvento(e: ResumoEvento): { texto: string; urgente: boolean;
   if (e.espera) return { texto: `Você está na fila, em ${e.espera}º lugar`, urgente: false };
   return { texto: { vou: 'Você vai', talvez: 'Você respondeu talvez', nao: 'Você não vai' }[e.minhaResposta], urgente: false };
 }
-export const eventoEmAndamento = (e: ResumoEvento) => e.status === 'marcado' || (e.status === 'encerrado' && (e.devo > 0 || e.emAnalise > 0));
+export const eventoEmAndamento = (e: ResumoEvento) => e.status === 'marcado' || (e.status === 'encerrado' && (e.devo > 0 || e.extra > 0 || e.emAnalise > 0 || e.pedidos > 0));
