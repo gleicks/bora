@@ -187,6 +187,14 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
   const confirmar = useConfirmar();
   const [recusando, setRecusando] = useState(false);
   const aberto = b.status === 'aberto';
+  async function excluir() {
+    const aDevolver = p.devolucoes.reduce((t, d) => t + (d.feitaEm ? 0 : d.valor), 0);
+    if (p.pagamento !== 'pendente' && !await confirmar({
+      titulo: `Excluir ${p.nome} do bolão?`, acao: 'Excluir do bolão',
+      texto: `${p.pagamento === 'pago' ? `${reais(p.valor + aDevolver)} saem do total agora. ` : ''}${p.comprovantes.length || p.pedidos.some((d) => d.comprovantes.length) ? 'Os comprovantes desta pessoa são apagados. ' : ''}Se o dinheiro já entrou, devolva à pessoa. Não dá para desfazer.`,
+    })) return;
+    if (await executar(async () => setDados(await api('DELETE', `/api/participacoes/${p.id}`)), `${p.nome} saiu do bolão.`)) aoFechar();
+  }
   async function mudarCotas(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const cotas = Number(new FormData(e.currentTarget).get('cotas'));
@@ -248,7 +256,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
           <form className="flex flex-wrap items-end gap-2 border-t border-linha pt-5" onSubmit={(e) => void mudarCotas(e)}>
             <div className="w-28"><Campo rotulo="Cotas"><input className="campo" name="cotas" type="number" min={1} max={1000} defaultValue={p.cotas} required /></Campo></div>
             <button className="botao" disabled={ocupado}>Salvar cotas</button>
-            {p.pagamento === 'pendente' && <button type="button" className="botao botao-perigo ml-auto" disabled={ocupado} onClick={async () => { if (await executar(async () => setDados(await api('DELETE', `/api/participacoes/${p.id}`)), `${p.nome} saiu do bolão.`)) aoFechar(); }}>Remover do bolão</button>}
+            <button type="button" className="botao botao-perigo ml-auto" disabled={ocupado} onClick={() => void excluir()}>Excluir do bolão</button>
           </form>
         )}
       </div>

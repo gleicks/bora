@@ -125,7 +125,7 @@ test('comprovante: envio, recusa com motivo, novo envio e confirmação', async 
   assert.equal(depois.totais.arrecadado, 2000);
   await recusa(409, /já foi confirmado/, 'POST', envio, PNG, '', 'image/png');
   assert.equal((await ok('PUT', `/api/participacoes/${p.id}`, { cotas: 5 })).totais.arrecadado, 10000, 'quem organiza corrige sem desfazer o pagamento');
-  await recusa(409, /Desfaça/, 'DELETE', `/api/participacoes/${p.id}`);
+  assert.equal((await ok('DELETE', `/api/participacoes/${p.id}`)).totais.arrecadado, 0, 'excluir quem pagou tira o valor do total');
 });
 
 test('ciclo completo: fechar congela, apurar divide só entre quem pagou', async () => {

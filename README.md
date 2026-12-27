@@ -116,6 +116,8 @@ Quem administra a turma ou organiza corrige sem desfazer o pagamento:
 - **jogos**: em Pessoas, toque no nome e diga quantas cotas ela tem no racha;
 - **contas fechadas e vaquinha**: o lápis ao lado do pagamento muda só o valor daquela pessoa.
 
+Para excluir alguém do bolão, mesmo quem já pagou, toque no nome e em **Excluir do bolão**. Os valores da pessoa saem do total na hora, e os comprovantes dela são apagados. Vale até o sorteio. Na vaquinha, **Tirar da lista** faz o mesmo com a contribuição.
+
 Quem já pagou também pode tirar cotas na própria página. Aí o pagamento continua aprovado, e o valor fica no total, como **a devolver**, até quem organiza tocar em **Já devolvi**. No bolão, vale até o prazo de pagamento, e fica pelo menos uma cota. Nos eventos, só saem as cotas pedidas a mais.
 
 ## Pedir mais cotas
@@ -224,7 +226,7 @@ O comando grava tudo em `../bora-site/public/demo`, então os dois repositórios
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:0.7.0 .
+   docker build --tag bora:0.8.0 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
@@ -338,7 +340,7 @@ O número fica no `package.json` e aparece na tela de entrada. Toda atualizaçã
 | Função ou módulo novo | 0.0.3 → 0.1.0 |
 | Lançamento, ou mudança que exige ação de quem instala | 0.1.0 → 1.0.0 |
 
-Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.7.0`, com o número novo.
+Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.8.0`, com o número novo.
 
 | Pasta | Conteúdo |
 | --- | --- |

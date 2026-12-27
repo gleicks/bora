@@ -183,7 +183,14 @@ function Pessoas({ e, setDados }: Props) {
 function DialogoConvidado({ e, c, setDados, aoFechar }: Props & { c: Convidado; aoFechar: () => void }) {
   const { ocupado, executar } = useAcao();
   const copiar = useCopiar();
+  const confirmar = useConfirmar();
   const [pix, setPix] = useState(false);
+  /** Só na vaquinha a contribuição sai junto. Nos outros eventos, o servidor recusa quem tem gastos ou pagamentos. */
+  const contribuiu = e.modulo === 'vaquinha' && e.pagamentos.some((p) => p.deId === c.id && p.situacao !== 'pendente');
+  async function tirar() {
+    if (contribuiu && !await confirmar({ titulo: `Tirar ${c.nome} da vaquinha?`, texto: 'A contribuição sai do total agora, e os comprovantes desta pessoa são apagados. Se o dinheiro já entrou, devolva à pessoa. Não dá para desfazer.', acao: 'Tirar da lista' })) return;
+    if (await executar(() => salvar('DELETE', ''), `${c.nome} saiu da lista.`)) aoFechar();
+  }
   const comContas = COM_CONTAS.includes(e.modulo);
   const salvar = (metodo: string, caminho: string, corpo?: object) => api('PUT' === metodo ? 'PUT' : metodo, `/api/convidados/${c.id}${caminho}`, corpo).then(setDados);
   if (pix) return <DialogoPix titulo={`Pix de ${c.nome}`} texto="Aparece para quem precisa pagar a esta pessoa no acerto." pix={c.pix} salvar={(x) => salvar('PUT', '/pix', x)} aoFechar={() => setPix(false)} />;
@@ -203,7 +210,7 @@ function DialogoConvidado({ e, c, setDados, aoFechar }: Props & { c: Convidado; 
           <button type="button" className="botao" onClick={() => void copiar(linkPessoal(c), 'Link pessoal copiado. Envie só para esta pessoa.')}><Link2 size={18} aria-hidden /> Copiar link pessoal</button>
           {!e.campanha && <TrocarLink url={`/api/convidados/${c.id}/novo-link`} de={`de ${c.nome}`} pronto={setDados} />}
           {comContas && e.status !== 'cancelado' && <button type="button" className="botao" onClick={() => setPix(true)}>{c.pix ? 'Trocar chave Pix' : 'Informar chave Pix'}</button>}
-          {e.status === 'marcado' && !e.campanha && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await executar(() => salvar('DELETE', ''), `${c.nome} saiu da lista.`)) aoFechar(); }}>Tirar da lista</button>}
+          {e.status === 'marcado' && !e.campanha && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => void tirar()}>Tirar da lista</button>}
         </div>
         {e.modulo === 'amigo' && !c.temConta && <p className="text-[0.9375rem] text-lapis">Na primeira vez que abrir o par, a pessoa cria um PIN. Se alguém abrir antes dela, ela percebe.</p>}
       </div>

@@ -68,12 +68,16 @@ export async function convidarPessoas(q: Consulta, evento: Linha, pessoaIds: str
 }
 
 export async function removerConvidado(q: Consulta, chave: Buffer, evento: Linha, id: string, autor: string) {
-  const [c] = await q('SELECT c.tirou, p.nome FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id WHERE c.id = $1', [id]);
+  const [c] = await q('SELECT c.tirou, c.pessoa_id, p.nome FROM convidados c JOIN pessoas p ON p.id = c.pessoa_id WHERE c.id = $1', [id]);
   if (!c) throw naoEncontrado('Convidado');
+  const vaquinha = evento.modulo === 'vaquinha';
+  // Na vaquinha ninguém depende da parte do outro: a contribuição sai junto, com o comprovante, e o total diminui.
+  const contribuiu = vaquinha && (await q('DELETE FROM pagamentos WHERE de_id = $1 RETURNING situacao', [id])).some((p) => p.situacao !== 'pendente');
   const [uso] = await q(`SELECT 1 FROM despesas WHERE convidado_id = $1 UNION ALL SELECT 1 FROM pagamentos WHERE de_id = $1 OR para_id = $1 LIMIT 1`, [id]);
   if (uso) throw new Aviso('Esta pessoa tem despesas ou pagamentos neste evento. Marque que ela não vai, em vez de remover.', 409);
   await q('DELETE FROM convidados WHERE id = $1', [id]);
-  await anotar(q, evento.id, autor, `Removeu ${nomePublico(c.nome)} do evento.`);
+  await anotar(q, evento.id, autor, `Removeu ${nomePublico(c.nome)} do evento${contribuiu ? ', com a contribuição' : ''}.`);
+  if (contribuiu) await avisar(q, [c.pessoa_id], { evento: evento.id, chave: `removido:${id}`, titulo: evento.titulo, texto: 'Quem organiza tirou você da vaquinha. Se você já pagou, combine a devolução.' });
   if (c.tirou) await refazerSorteio(q, chave, evento, autor);
   await limparDeFora(q);
 }

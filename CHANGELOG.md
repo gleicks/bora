@@ -2,6 +2,11 @@
 
 A regra para mudar o número está no [README](README.md#versões). Enquanto for 0.x, o BORA está em desenvolvimento.
 
+## 0.8.0 (27/12/2026)
+
+- **Excluir do bolão**: quem organiza exclui também quem já pagou, até o sorteio. Os valores da pessoa saem do total na hora, e o histórico guarda quanto era.
+- **Vaquinha**: tirar alguém da lista tira também a contribuição.
+
 ## 0.7.0 (27/12/2026)
 
 - **Alterar cotas**: quem organiza muda as cotas do bolão de quem já pagou, sem desfazer o pagamento. O valor sai do total na hora.

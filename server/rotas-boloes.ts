@@ -316,9 +316,13 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
   app.delete<Id>('/api/participacoes/:id', { schema: { params: idUuid } }, async (req) => {
     return alterar(req, { participacao: req.params.id }, async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, ['aberto']);
-      if (p.pagamento !== 'pendente') throw new Aviso('Esta pessoa já enviou pagamento. Desfaça o pagamento antes de remover.', 409);
+      if (p.pagamento !== 'pendente' && jaSorteou(bolao)) throw new Aviso('O sorteio já aconteceu. Quem já pagou não pode mais ser excluído.', 409);
+      const [v] = await q('SELECT coalesce(sum(valor), 0)::int AS valor FROM devolucoes WHERE participacao_id = $1 AND feita_em IS NULL', [p.id]);
+      const pago = p.pagamento === 'pago' ? p.cotas * bolao.valor_cota : 0;
+      // Comprovantes, pedidos e devoluções vão junto. O histórico guarda quanto a pessoa tinha pagado.
       await q('DELETE FROM participacoes WHERE id = $1', [p.id]);
-      await registrar(q, bolao.id, req.usuario.nome, `Removeu ${nome} do bolão.`);
+      await registrar(q, bolao.id, req.usuario.nome, `Removeu ${nome} do bolão${pago ? `, com ${plural(p.cotas, 'cota já paga', 'cotas já pagas')}. Saiu do total: ${reais(pago + v!.valor)}` : p.pagamento === 'em_analise' ? ', com um comprovante sem conferir' : ''}.`);
+      await avisar(q, [p.pessoa_id], { bolao: bolao.id, chave: `removido:${p.id}`, titulo: bolao.titulo, texto: `Quem organiza tirou você do bolão.${p.pagamento === 'pendente' ? '' : ' Se você já pagou, combine a devolução.'}` }, req.usuario.id);
       await limparDeFora(q);
     });
   });

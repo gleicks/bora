@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { cenario, convidado, daqui, type Cenario } from './apoio.ts';
+import { cenario, convidado, daqui, PNG, type Cenario } from './apoio.ts';
 
 let s: Cenario;
 before(async () => { s = await cenario(); });
@@ -69,10 +69,34 @@ test('bolão: um pedido aprovado antes da alteração não desconta duas vezes n
   assert.deepEqual([de(b, 'Ana').cotas, de(b, 'Ana').pagamento, b.totais.arrecadado], [1, 'pendente', 0]);
 });
 
+test('bolão: excluir quem pagou tira tudo do total, e só quem organiza pode', async () => {
+  const { t, id, ana, link } = await bolao();
+  const conta = await s.comConta(t.id, t.p.Ana!, 'Ana');
+  await s.ok('', 'POST', `${link}/pedidos?cotas=1`, PNG);
+  await s.ok(s.dono, 'POST', `/api/boloes/pedidos/${de(await s.ok(s.dono, 'GET', `/api/boloes/${id}`), 'Ana').pedidos[0].id}`, { acao: 'aprovar' });
+  await s.ok('', 'POST', `${link}/remover`, { cotas: 1 });
+  assert.equal((await s.chamar(conta.cookie, 'DELETE', `/api/participacoes/${ana}`)).status, 403);
+  const b = await s.ok(s.dono, 'DELETE', `/api/participacoes/${ana}`);
+  assert.equal(de(b, 'Ana'), undefined);
+  assert.deepEqual([b.totais.cotasPagas, b.totais.arrecadado, b.totais.aDevolver], [0, 0, 0]);
+  assert.equal(b.historico[0].texto, 'Removeu Ana P. do bolão, com 2 cotas já pagas. Saiu do total: R$ 30,00.');
+  assert.equal((await s.avisos(conta.cookie))[0]!.texto, 'Quem organiza tirou você do bolão. Se você já pagou, combine a devolução.');
+  assert.equal((await s.chamar('', 'GET', link)).status, 404);
+});
+
+test('vaquinha: tirar quem contribuiu diminui o total', async () => {
+  const t = await s.turmaCom('Ana Prado', 'Beto Reis');
+  const { id, c } = await s.evento(t.id, { modulo: 'vaquinha', homenageadoId: t.p.Ana, pixTipo: 'email', pixChave: 'v@exemplo.com', pixTitular: 'Dono' });
+  await s.ok(s.dono, 'POST', `/api/eventos/${id}/contribuicoes`, { convidadoId: c.Beto.id, valor: 5000 });
+  const e = await s.ok(s.dono, 'DELETE', `/api/convidados/${c.Beto.id}`);
+  assert.deepEqual([e.arrecadado, e.pagamentos.length, e.historico[0].texto], [0, 0, 'Removeu Beto R. do evento, com a contribuição.']);
+});
+
 test('bolão: depois do sorteio ou fechado, as cotas não mudam', async () => {
   const { id, ana, link } = await bolao();
   await s.db.q(`UPDATE boloes SET sorteio_em = now() - interval '1 hour', pagar_ate = now() - interval '2 hours' WHERE id = $1`, [id]);
   await s.recusa(409, /sorteio já aconteceu/, s.dono, 'PUT', `/api/participacoes/${ana}`, { cotas: 1 });
+  await s.recusa(409, /sorteio já aconteceu/, s.dono, 'DELETE', `/api/participacoes/${ana}`);
   await s.recusa(409, /prazo/, '', 'POST', `${link}/remover`, { cotas: 1 });
   await s.db.q(`UPDATE boloes SET status = 'fechado', sorteio_em = now() + interval '1 day' WHERE id = $1`, [id]);
   await s.recusa(409, /fechado/, s.dono, 'PUT', `/api/participacoes/${ana}`, { cotas: 1 });
