@@ -8,6 +8,7 @@ import { arquivo, RAIZ } from '../links.ts';
 import { centavos, diaHora, doCampo, emLista, linkWhatsApp, paraCampo, plural, reais, valorCampo } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, Papel, Situacao, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Bilhetes, camposDoProximo, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado, type ProximoConcurso } from '../ui/bolao.tsx';
+import { Devolucoes, DevolucoesAbertas } from '../ui/devolucoes.tsx';
 import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { Pedidos, PedidosAbertos } from '../ui/pedidos.tsx';
@@ -88,6 +89,8 @@ export function Bolao() {
 
 const RESPONDER = { url: (id: string) => `/api/boloes/pedidos/${id}`, anexo: (id: string) => `/api/arquivos/${id}` };
 
+const devolucao = (id: string) => `/api/boloes/devolucoes/${id}`;
+
 type Props = { b: BolaoCompleto; setDados: (b: BolaoCompleto) => void };
 type PropsJanela = Props & { aoFechar: () => void };
 
@@ -137,6 +140,7 @@ function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou
   return (
     <>
     {b.status === 'aberto' && <PedidosAbertos {...RESPONDER} setDados={setDados} ajuda="As cotas novas só contam depois que você aprovar. Confira antes se o dinheiro entrou na sua conta." lista={b.participacoes.flatMap((p) => p.pedidos.map((d) => ({ ...d, de: p.nome })))} />}
+    <DevolucoesAbertas url={devolucao} setDados={setDados} lista={b.participacoes.flatMap((p) => p.devolucoes.map((d) => ({ ...d, de: p.nome })))} />
     <Papel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl">Participantes</h2>
@@ -180,8 +184,20 @@ function Participantes({ b, passou, abrir, incluir, setDados }: Props & { passou
 function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participacao }) {
   const { ocupado, executar } = useAcao();
   const copiar = useCopiar();
+  const confirmar = useConfirmar();
   const [recusando, setRecusando] = useState(false);
   const aberto = b.status === 'aberto';
+  async function mudarCotas(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const cotas = Number(new FormData(e.currentTarget).get('cotas'));
+    if (cotas === p.cotas) return;
+    const muda = (cotas - p.cotas) * b.valorCota;
+    if (p.pagamento === 'pago' && !await confirmar({
+      titulo: `Mudar de ${p.cotas} para ${plural(cotas, 'cota', 'cotas')}?`, acao: 'Mudar cotas',
+      texto: `O pagamento de ${p.nome} continua aprovado. ${muda < 0 ? `${reais(-muda)} saem do total agora. Se o dinheiro já entrou, devolva à pessoa.` : `${reais(muda)} entram no total agora. Confira se o dinheiro chegou.`}`,
+    })) return;
+    void executar(async () => setDados(await api('PUT', `/api/participacoes/${p.id}`, { cotas })), 'Cotas atualizadas.');
+  }
   const pagamento = (acao: string, sucesso: string, motivo?: string) =>
     executar(async () => setDados(await api('POST', `/api/participacoes/${p.id}/pagamento`, { acao, ...(motivo ? { motivo } : {}) })), sucesso);
   return (
@@ -218,6 +234,7 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
         )}
 
         {p.pedidos.length > 0 && <div className="border-t border-linha pt-5"><h3 className="text-lg">Cotas a mais</h3><Pedidos {...RESPONDER} url={aberto ? RESPONDER.url : undefined} setDados={setDados} lista={[...p.pedidos].reverse()} /></div>}
+        {p.devolucoes.length > 0 && <div className="border-t border-linha pt-5"><h3 className="text-lg">Devoluções</h3><Devolucoes url={devolucao} setDados={setDados} lista={[...p.devolucoes].reverse()} /></div>}
 
         <div className="grid gap-2 border-t border-linha pt-5 sm:grid-cols-2">
           {p.telefone && (p.premio > 0 || (aberto && p.pagamento === 'pendente')) && <a className="botao" target="_blank" rel="noreferrer" href={linkWhatsApp(p.telefone, p.premio > 0 ? mensagemPremio(b, p) : mensagemCobranca(b, p))}><MessageCircle size={18} aria-hidden /> Abrir WhatsApp</a>}
@@ -227,11 +244,11 @@ function Participante({ b, p, aoFechar, setDados }: PropsJanela & { p: Participa
           {aberto && p.pagamento === 'pago' && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => void pagamento('desfazer', 'Aprovação desfeita.')}>Desfazer aprovação</button>}
         </div>
 
-        {aberto && p.pagamento === 'pendente' && +new Date(b.sorteioEm) > Date.now() && (
-          <form className="flex flex-wrap items-end gap-2 border-t border-linha pt-5" onSubmit={(e) => { e.preventDefault(); const cotas = Number(new FormData(e.currentTarget).get('cotas')); void executar(async () => setDados(await api('PUT', `/api/participacoes/${p.id}`, { cotas })), 'Cotas atualizadas.'); }}>
+        {aberto && +new Date(b.sorteioEm) > Date.now() && (
+          <form className="flex flex-wrap items-end gap-2 border-t border-linha pt-5" onSubmit={(e) => void mudarCotas(e)}>
             <div className="w-28"><Campo rotulo="Cotas"><input className="campo" name="cotas" type="number" min={1} max={1000} defaultValue={p.cotas} required /></Campo></div>
             <button className="botao" disabled={ocupado}>Salvar cotas</button>
-            <button type="button" className="botao botao-perigo ml-auto" disabled={ocupado} onClick={async () => { if (await executar(async () => setDados(await api('DELETE', `/api/participacoes/${p.id}`)), `${p.nome} saiu do bolão.`)) aoFechar(); }}>Remover do bolão</button>
+            {p.pagamento === 'pendente' && <button type="button" className="botao botao-perigo ml-auto" disabled={ocupado} onClick={async () => { if (await executar(async () => setDados(await api('DELETE', `/api/participacoes/${p.id}`)), `${p.nome} saiu do bolão.`)) aoFechar(); }}>Remover do bolão</button>}
           </form>
         )}
       </div>

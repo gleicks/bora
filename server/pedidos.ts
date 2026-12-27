@@ -3,6 +3,7 @@ import { avisar, quemOrganiza } from './avisos.ts';
 import { marcaTardia, nomePublico, registrar, type BolaoCompleto } from './boloes.ts';
 import type { Consulta, Linha } from './db.ts';
 import { passou } from './entrada.ts';
+import { ajustarPedidos, pedirDevolucao } from './devolucoes.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar, reais } from './eventos.ts';
 
@@ -87,6 +88,27 @@ export async function desistirDoPedido(q: Consulta, o: Onde, id: string, dono: s
   if (d.enviados) throw new Aviso('Você já enviou o comprovante deste pedido. Para desistir, fale com quem organiza.', 409);
   await q('DELETE FROM pedidos_cota WHERE id = $1', [id]);
   await contar(q, o, nomePublico(d.nome), `Desistiu d${chamar(o, d)}`);
+}
+
+/** Por que a pessoa não pode tirar cotas já pagas do bolão agora. Nulo quando pode. */
+export function impedeTirarCotas(b: BolaoCompleto, p: BolaoCompleto['participacoes'][number], cotas = 1): string | null {
+  if (p.pagamento !== 'pago') return 'O seu pagamento ainda não foi confirmado.';
+  return impedeMaisCotas(b, p) ?? (p.cotas - cotas < 1 ? 'Você precisa ficar com pelo menos uma cota. Para sair do bolão, fale com quem organiza.' : null);
+}
+/** A própria pessoa tira cotas que já pagou. O pagamento continua confirmado, e o valor fica para devolver. */
+export async function tirarCotas(q: Consulta, o: Onde, c: { alvo: string; nome: string; cotas: number; valor: number }) {
+  const [p] = await q('UPDATE participacoes SET cotas = cotas - $2 WHERE id = $1 RETURNING cotas', [c.alvo, c.cotas]);
+  await ajustarPedidos(q, c.alvo);
+  await pedirDevolucao(q, o, { ...c, restam: p!.cotas });
+}
+/** Em um evento, só as cotas a mais podem sair: a parte da pessoa no acerto não é opcional. */
+export async function retirarPedido(q: Consulta, o: Onde, id: string, dono: string) {
+  const d = await acharPedido(q, o, id, dono);
+  if (naVaquinha(o) && o.linha.status !== 'marcado') throw new Aviso('A vaquinha já foi encerrada. Fale com quem organiza.', 409);
+  if (d.situacao !== 'aprovado') throw new Aviso('Este pedido não está aprovado.', 409);
+  await q('UPDATE pagamentos SET valor = valor - $2 WHERE id = $1', [d.pagamento_id, d.valor]);
+  await q(`UPDATE pedidos_cota SET situacao = 'ajustado' WHERE id = $1`, [id]);
+  await pedirDevolucao(q, o, { alvo: d.pagamento_id, nome: nomePublico(d.nome), cotas: d.cotas, valor: d.valor });
 }
 
 /** Aprovar soma o pedido nas cotas ou no pagamento da pessoa. Desfazer tira de novo, e o pedido volta a esperar resposta. */

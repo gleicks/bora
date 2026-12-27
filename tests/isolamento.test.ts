@@ -5,7 +5,7 @@ import { migrar } from '../server/db.ts';
 
 const db = bancoEmbutido();
 const TABELAS = ['turmas', 'pessoas', 'boloes', 'participacoes', 'jogos', 'arquivos', 'historico', 'convites',
-  'campanhas', 'campanha_jogadores', 'eventos', 'convidados', 'itens', 'despesas', 'pagamentos', 'anexos', 'restricoes_sorteio', 'presentes', 'historico_eventos', 'pedidos_cota'];
+  'campanhas', 'campanha_jogadores', 'eventos', 'convidados', 'itens', 'despesas', 'pagamentos', 'anexos', 'restricoes_sorteio', 'presentes', 'historico_eventos', 'pedidos_cota', 'devolucoes'];
 const antes: Record<string, number> = {};
 const t: Record<string, { turma: string; pessoa: string; bolao: string; evento?: string }> = {};
 
@@ -43,6 +43,7 @@ before(async () => {
       const p = await um('INSERT INTO pagamentos (evento_id, de_id, para_id, valor) VALUES ($1, $2, $3, 1)', [e, b, a]);
       await q(`INSERT INTO anexos (evento_id, pagamento_id, mime, tamanho, conteudo) VALUES ($1, $2, 'image/png', 1, 'x')`, [e, p]);
       await q('INSERT INTO pedidos_cota (evento_id, pagamento_id, cotas, valor) VALUES ($1, $2, 1, 1)', [e, p]);
+      await q('INSERT INTO devolucoes (evento_id, pagamento_id, cotas, valor) VALUES ($1, $2, 1, 1)', [e, p]);
       await q('INSERT INTO restricoes_sorteio (evento_id, de_id, para_id) VALUES ($1, $2, $3)', [e, a, b]);
       await q(`INSERT INTO presentes (evento_id, nome) VALUES ($1, 'P')`, [e]);
       await q(`INSERT INTO historico_eventos (evento_id, autor, texto) VALUES ($1, 'a', 'b')`, [e]);

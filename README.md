@@ -107,6 +107,17 @@ Quando não há comprovante no BORA, o histórico diz isso. Aprovou a pessoa err
 
 Quem tem conta vê tudo o que deve, de todas as turmas, em **Avisos**, no botão **O que falta pagar**.
 
+## Alterar cotas e valores
+
+Quem administra a turma ou organiza corrige sem desfazer o pagamento:
+
+- **bolão**: toque no nome da pessoa e mude as cotas, mesmo de quem já pagou, até o sorteio. O valor sai do total, ou entra nele, na hora;
+- **gastos**: o lápis ao lado de cada gasto muda o nome e o valor, enquanto as contas estão abertas;
+- **jogos**: em Pessoas, toque no nome e diga quantas cotas ela tem no racha;
+- **contas fechadas e vaquinha**: o lápis ao lado do pagamento muda só o valor daquela pessoa.
+
+Quem já pagou também pode tirar cotas na própria página. Aí o pagamento continua aprovado, e o valor fica no total, como **a devolver**, até quem organiza tocar em **Já devolvi**. No bolão, vale até o prazo de pagamento, e fica pelo menos uma cota. Nos eventos, só saem as cotas pedidas a mais.
+
 ## Pedir mais cotas
 
 Quem já teve o pagamento aprovado pode entrar com mais. Na página pessoal, toca em **Adicionar cotas**, escolhe quantas, paga o novo valor pelo Pix e envia o pedido, com o comprovante junto ou depois.
@@ -213,7 +224,7 @@ O comando grava tudo em `../bora-site/public/demo`, então os dois repositórios
 1. Copie o projeto para o servidor e gere a imagem:
 
    ```sh
-   docker build --tag bora:0.6.0 .
+   docker build --tag bora:0.7.0 .
    ```
 
 2. No Portainer, crie a stack `bora` com o `compose.yaml` e as variáveis de `.env.example`. A rede `proxy` precisa existir.
@@ -327,7 +338,7 @@ O número fica no `package.json` e aparece na tela de entrada. Toda atualizaçã
 | Função ou módulo novo | 0.0.3 → 0.1.0 |
 | Lançamento, ou mudança que exige ação de quem instala | 0.1.0 → 1.0.0 |
 
-Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.6.0`, com o número novo.
+Use `npm version patch`, `minor` ou `major` com `--no-git-tag-version`, e troque também a versão da imagem no `compose.yaml` e neste arquivo. Conte o que mudou no [CHANGELOG.md](CHANGELOG.md) e marque o commit com `git tag v0.7.0`, com o número novo.
 
 | Pasta | Conteúdo |
 | --- | --- |

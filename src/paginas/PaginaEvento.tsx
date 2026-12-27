@@ -14,6 +14,7 @@ import { Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { linkInvalido } from '../ui/erro.tsx';
 import { acompanhantes, COM_CONTAS, COM_ITENS, Despesas, DialogoContem, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, PorNaAgenda, Presenca, QuemVai, ResponderPresenca, ResumoContas, textoContem, Times } from '../ui/evento.tsx';
+import { AReceberDeVolta, TirarPedidos } from '../ui/devolucoes.tsx';
 import { MaisCotas } from '../ui/mais-cotas.tsx';
 import { Marca } from '../ui/marca.tsx';
 import { nomePedido } from '../ui/pedidos.tsx';
@@ -161,7 +162,13 @@ function Pagar({ p, url, setDados }: { p: Pessoal['devo'][number]; url: string; 
 function MaisNoEvento({ e, url, setDados }: Props) {
   const destino = e.devo.find((p) => p.pedidos.some((d) => d.situacao === 'aberto')) ?? e.maisCotas;
   const valorCota = e.modulo === 'vaquinha' ? null : e.contas.porAdulto;
-  return <MaisCotas url={url} pedidos={e.devo.flatMap((p) => p.pedidos).sort((a, b) => +new Date(a.em) - +new Date(b.em))} pode={Boolean(e.maisCotas)} valorCota={valorCota} explica="É a parte de um adulto, e a dos outros não muda." pix={destino?.pix ?? null} para={destino?.para ?? ''} pronto={setDados} />;
+  const pedidos = e.devo.flatMap((p) => p.pedidos).sort((a, b) => +new Date(a.em) - +new Date(b.em));
+  const podeTirar = e.status === 'marcado' || (e.status === 'encerrado' && e.modulo !== 'vaquinha');
+  return <>
+    <AReceberDeVolta lista={e.devo.flatMap((p) => p.devolucoes)} />
+    {podeTirar && <TirarPedidos url={url} pedidos={pedidos} pronto={setDados} />}
+    <MaisCotas url={url} pedidos={pedidos} pode={Boolean(e.maisCotas)} valorCota={valorCota} explica="É a parte de um adulto, e a dos outros não muda." pix={destino?.pix ?? null} para={destino?.para ?? ''} pronto={setDados} />
+  </>;
 }
 
 function Acerto({ e, url, setDados }: Props) {

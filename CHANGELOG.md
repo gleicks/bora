@@ -2,6 +2,16 @@
 
 A regra para mudar o número está no [README](README.md#versões). Enquanto for 0.x, o BORA está em desenvolvimento.
 
+## 0.7.0 (27/12/2026)
+
+- **Alterar cotas**: quem organiza muda as cotas do bolão de quem já pagou, sem desfazer o pagamento. O valor sai do total na hora.
+- **Tirar cotas**: quem já pagou tira cotas na própria página. O valor aparece como **a devolver** até quem organiza marcar que devolveu.
+- **Editar gastos**: nome e valor mudam sem apagar e registrar de novo.
+- **Cotas no racha**: nos jogos, cada pessoa pode ter mais de uma parte na divisão.
+- **Alterar valor**: nas contas fechadas e na vaquinha, quem organiza corrige o valor de um pagamento, mesmo aprovado.
+- Tudo fica no histórico, e a pessoa recebe um aviso.
+- Antes de atualizar, faça um backup.
+
 ## 0.6.0 (26/12/2026)
 
 - **Adicionar cotas**: quem já teve o pagamento aprovado pede mais cotas na própria página, paga o novo valor e manda outro comprovante junto. Vale para bolões, para a divisão dos gastos e, com valor livre, para a vaquinha.

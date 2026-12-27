@@ -197,6 +197,7 @@ const SITUACOES = {
   aberto: ['Espera resposta', 'bg-analise-claro text-analise', Clock],
   aprovado: ['Aprovado', 'bg-pago-claro text-pago', Check],
   recusado: ['Não aprovado', 'bg-falta-claro text-falta', Minus],
+  ajustado: ['Alterado depois', 'bg-balcao text-lapis', Check],
 } as const;
 export function Situacao({ pagamento, encerrado }: { pagamento: Exclude<keyof typeof SITUACOES, 'fora'>; encerrado?: boolean }) {
   const [nome, cor, Icone] = SITUACOES[encerrado && pagamento !== 'pago' ? 'fora' : pagamento];

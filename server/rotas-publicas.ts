@@ -7,7 +7,7 @@ import type { Banco, Consulta, Linha } from './db.ts';
 import { lerSessao } from './auth.ts';
 import { podeMudar, verEntrada } from './entrada.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
-import { desistirDoPedido, enviarComprovanteDoPedido, impedeMaisCotas, pedirMais, type Onde } from './pedidos.ts';
+import { desistirDoPedido, enviarComprovanteDoPedido, impedeMaisCotas, impedeTirarCotas, pedirMais, tirarCotas, type Onde } from './pedidos.ts';
 
 const params = { type: 'object', properties: { token: { type: 'string', pattern: '^[A-Za-z0-9_-]{24}$' }, arquivo: { type: 'string', format: 'uuid' }, id: { type: 'string', format: 'uuid' } } };
 type T = { Params: { token: string } };
@@ -39,8 +39,8 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
       pix: b.pix,
       eu: {
         nome: eu.nome, cotas: eu.cotas, valor: eu.valor, pagamento: eu.pagamento, motivoRecusa: eu.motivoRecusa,
-        premio: eu.premio, premioPagoEm: eu.premioPagoEm, comprovantes: eu.comprovantes, pedidos: eu.pedidos,
-        podeMudar: podeMudar(b, { pagamento: eu.pagamento, comprovantes: [...eu.comprovantes, ...eu.pedidos] }), podePedir: !impedeMaisCotas(b, eu),
+        premio: eu.premio, premioPagoEm: eu.premioPagoEm, comprovantes: eu.comprovantes, pedidos: eu.pedidos, devolucoes: eu.devolucoes,
+        podeMudar: podeMudar(b, { pagamento: eu.pagamento, comprovantes: [...eu.comprovantes, ...eu.pedidos] }), podePedir: !impedeMaisCotas(b, eu), podeRemover: !impedeTirarCotas(b, eu),
       },
     };
   }
@@ -82,7 +82,7 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
     if (!ref) throw naoEncontrado('Participante');
     await db.turma(ref.turma_id, async (q) => {
       const [b] = await q('SELECT * FROM boloes WHERE id = $1 FOR UPDATE', [ref.bolao_id]) as [Linha];
-      if (b.status !== 'aberto') throw new Aviso(`Este bolão está ${b.status} e não aceita mais cotas.`, 409);
+      if (b.status !== 'aberto') throw new Aviso(`Este bolão está ${b.status} e as cotas não mudam mais.`, 409);
       await fn(q, { tipo: 'bolao', linha: b }, ref.id);
     });
     return pagina(token);
@@ -96,6 +96,16 @@ export async function rotasPublicas(app: FastifyInstance, { db }: { db: Banco })
     if (impede) throw new Aviso(impede, 409);
     const n = Number(req.query.cotas);
     await pedirMais(q, onde, { alvo: id, nome: nomePublico(p.nome), cotas: n, valor: n * b.valorCota, corpo: req.body });
+  }));
+  app.post<T & { Body: { cotas: number } }>('/api/publico/participacao/:token/remover', {
+    schema: { params, body: { type: 'object', required: ['cotas'], additionalProperties: false, properties: { cotas: { type: 'integer', minimum: 1, maximum: 999 } } } }, ...envio,
+  }, (req) => noBolao(req.params.token, async (q, onde, id) => {
+    const b = (await carregarBolao(q, onde.linha.id))!;
+    const p = b.participacoes.find((x) => x.id === id)!;
+    const { cotas } = req.body;
+    const impede = impedeTirarCotas(b, p, cotas);
+    if (impede) throw new Aviso(impede, 409);
+    await tirarCotas(q, onde, { alvo: id, nome: nomePublico(p.nome), cotas, valor: cotas * b.valorCota });
   }));
   app.post<TId>('/api/publico/participacao/:token/pedidos/:id/comprovante', { schema: { params }, ...envio },
     (req) => noBolao(req.params.token, (q, onde, dono) => enviarComprovanteDoPedido(q, onde, req.params.id, dono, req.body)));

@@ -9,6 +9,7 @@ import { diaHora, plural, reais } from '../formato.ts';
 import { DE_ONDE } from '../links.ts';
 import { Carregando, Papel, Situacao, useAcao, useConfirmar } from '../ui/base.tsx';
 import { Bilhetes, Contas, FaixaBolao, Historico, ListaJogos, Mapa, encerrado } from '../ui/bolao.tsx';
+import { AReceberDeVolta, TirarCotas } from '../ui/devolucoes.tsx';
 import { Cotas, esquecer, Participar, PedirTurma } from '../ui/entrada.tsx';
 import { BotaoEnviar } from '../ui/enviar.tsx';
 import { linkInvalido } from '../ui/erro.tsx';
@@ -16,7 +17,7 @@ import { MaisCotas } from '../ui/mais-cotas.tsx';
 import { Marca } from '../ui/marca.tsx';
 import { PagarPix } from '../ui/pix.tsx';
 
-type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes' | 'pedidos'> & { podeMudar: boolean; podePedir: boolean };
+type Eu = Pick<BolaoCompleto['participacoes'][number], 'nome' | 'cotas' | 'valor' | 'pagamento' | 'motivoRecusa' | 'premio' | 'premioPagoEm' | 'comprovantes' | 'pedidos' | 'devolucoes'> & { podeMudar: boolean; podePedir: boolean; podeRemover: boolean };
 type Pagina = BolaoPublico & { pix?: BolaoCompleto['pix']; eu?: Eu; entrada?: Entrada };
 
 export function PaginaPublica({ pessoal }: { pessoal?: boolean }) {
@@ -113,7 +114,9 @@ function MinhaParte({ b, eu, url, setDados, recarregar }: { b: Pagina; eu: Eu; u
           </ol>
         </>
       )}
+      <AReceberDeVolta lista={eu.devolucoes} />
       {b.status === 'aberto' && eu.pagamento === 'pago' && <MaisCotas url={url} pedidos={eu.pedidos} pode={eu.podePedir} valorCota={b.valorCota} pix={b.pix ?? null} pronto={setDados} />}
+      {eu.podeRemover && <TirarCotas url={url} cotas={eu.cotas} valorCota={b.valorCota} pronto={setDados} />}
       {eu.podeMudar && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-linha pt-4">
           <Cotas valor={eu.cotas} max={Math.max(MAX_COTAS, eu.cotas)} disabled={ocupado} trocar={(cotas) => void executar(async () => { await api('PUT', `${url}/cotas`, { cotas }); await recarregar(); }, 'Cotas atualizadas.')} />
