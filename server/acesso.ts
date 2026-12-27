@@ -5,8 +5,8 @@ import { Aviso, naoEncontrado } from './erros.ts';
 export type Modo = 'privado' | 'publico';
 export const LIMITES = { turmas: 5, pessoas: 50 };
 
-type Tipo = 'turma' | 'pessoa' | 'convite' | 'bolao' | 'participacao' | 'jogo' | 'arquivo' | 'pedidoDeBolao'
-  | 'evento' | 'convidado' | 'item' | 'despesa' | 'pagamento' | 'anexo' | 'pedidoDeEvento' | 'restricao' | 'presente' | 'campanha' | 'jogador' | 'enquete';
+type Tipo = 'turma' | 'pessoa' | 'convite' | 'bolao' | 'participacao' | 'jogo' | 'arquivo' | 'pedidoDeBolao' | 'devolucaoDeBolao'
+  | 'evento' | 'convidado' | 'item' | 'despesa' | 'pagamento' | 'anexo' | 'pedidoDeEvento' | 'devolucaoDeEvento' | 'restricao' | 'presente' | 'campanha' | 'jogador' | 'enquete';
 /** Aquilo que a rota recebeu no endereço, como { bolao: id }. */
 export type Alvo = { [T in Tipo]: Record<T, string> }[Tipo];
 
@@ -48,6 +48,7 @@ const ONDE: Record<Tipo, [nome: string, sql: string]> = {
   jogo: ['Jogo', doBolao('jogos')],
   arquivo: ['Arquivo', doBolao('arquivos')],
   pedidoDeBolao: ['Pedido', doBolao('pedidos_cota')],
+  devolucaoDeBolao: ['Devolução', doBolao('devolucoes')],
   evento: ['Evento', de('eventos e LEFT JOIN campanhas k ON k.id = e.campanha_id', EVENTO, 'e.turma_id', 'e.id')],
   convidado: ['Convidado', doEvento('convidados')],
   item: ['Item', doEvento('itens')],
@@ -55,6 +56,7 @@ const ONDE: Record<Tipo, [nome: string, sql: string]> = {
   pagamento: ['Pagamento', doEvento('pagamentos')],
   anexo: ['Arquivo', doEvento('anexos')],
   pedidoDeEvento: ['Pedido', doEvento('pedidos_cota')],
+  devolucaoDeEvento: ['Devolução', doEvento('devolucoes')],
   restricao: ['Restrição', doEvento('restricoes_sorteio')],
   presente: ['Presente', doEvento('presentes')],
   campanha: ['Campanha', de('campanhas k', CAMPANHA, 'k.turma_id', 'k.id')],

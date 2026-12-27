@@ -9,6 +9,7 @@ import { RAIZ } from '../links.ts';
 import { centavos, dia, diaHora, doCampo, emLista, linkWhatsApp, plural, reais } from '../formato.ts';
 import { Abas, Campo, Carregando, Dialogo, LinkPronto, Papel, TrocarLink, useAcao, useAviso, useConfirmar, useCopiar } from '../ui/base.tsx';
 import { Historico } from '../ui/bolao.tsx';
+import { DevolucoesAbertas } from '../ui/devolucoes.tsx';
 import { Compartilhar, origem } from '../ui/entrada.tsx';
 import { acompanhantes, COM_CONTAS, COM_ITENS, Despesas, DialogoContem, DialogoPix, FaixaEvento, ListaCompras, Meta, Pagamentos, papelNoJogo, Presenca, QuemVai, ResponderPresenca, ResumoContas, textoContem, Times } from '../ui/evento.tsx';
 import { PedidosAbertos } from '../ui/pedidos.tsx';
@@ -163,7 +164,7 @@ function Pessoas({ e, setDados }: Props) {
             <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
               <div className="min-w-40 flex-1">
                 <button type="button" className="-my-1.5 min-h-11 text-left text-lg leading-tight font-semibold hover:underline" onClick={() => setAberta(c.id)}>{c.nome}</button>
-                <p className="text-lapis empty:hidden">{[origem(c), e.campanha && papelNoJogo(e.campanha.jogo, c), acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_CONTAS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
+                <p className="text-lapis empty:hidden">{[origem(c), e.campanha && papelNoJogo(e.campanha.jogo, c), acompanhantes(c) && `Mais ${acompanhantes(c)}`, COM_CONTAS.includes(e.modulo) && !c.divide && 'Não divide os gastos', c.cotas > 1 && `${c.cotas} cotas no racha`, c.noSorteio && (c.viuSorteio ? 'Já viu o par' : 'Ainda não viu o par')].filter(Boolean).join('. ')}</p>
                 {c.restricao && <p className="text-[0.9375rem]"><strong>Restrição:</strong> {c.restricao}</p>}
               </div>
               {e.modulo !== 'vaquinha' && <Presenca resposta={c.resposta} espera={c.espera} />}
@@ -182,7 +183,14 @@ function Pessoas({ e, setDados }: Props) {
 function DialogoConvidado({ e, c, setDados, aoFechar }: Props & { c: Convidado; aoFechar: () => void }) {
   const { ocupado, executar } = useAcao();
   const copiar = useCopiar();
+  const confirmar = useConfirmar();
   const [pix, setPix] = useState(false);
+  /** Só na vaquinha a contribuição sai junto. Nos outros eventos, o servidor recusa quem tem gastos ou pagamentos. */
+  const contribuiu = e.modulo === 'vaquinha' && e.pagamentos.some((p) => p.deId === c.id && p.situacao !== 'pendente');
+  async function tirar() {
+    if (contribuiu && !await confirmar({ titulo: `Tirar ${c.nome} da vaquinha?`, texto: 'A contribuição sai do total agora, e os comprovantes desta pessoa são apagados. Se o dinheiro já entrou, devolva à pessoa. Não dá para desfazer.', acao: 'Tirar da lista' })) return;
+    if (await executar(() => salvar('DELETE', ''), `${c.nome} saiu da lista.`)) aoFechar();
+  }
   const comContas = COM_CONTAS.includes(e.modulo);
   const salvar = (metodo: string, caminho: string, corpo?: object) => api('PUT' === metodo ? 'PUT' : metodo, `/api/convidados/${c.id}${caminho}`, corpo).then(setDados);
   if (pix) return <DialogoPix titulo={`Pix de ${c.nome}`} texto="Aparece para quem precisa pagar a esta pessoa no acerto." pix={c.pix} salvar={(x) => salvar('PUT', '/pix', x)} aoFechar={() => setPix(false)} />;
@@ -191,12 +199,18 @@ function DialogoConvidado({ e, c, setDados, aoFechar }: Props & { c: Convidado; 
       <div className="space-y-5">
         {e.modulo !== 'vaquinha' && e.status === 'marcado' && !e.contas.fechadasEm && <ResponderPresenca modulo={e.modulo} propria={false} atual={c} enviar={(x) => salvar('PUT', '/presenca', x)} />}
         {comContas && !e.contas.fechadasEm && e.status !== 'cancelado' && <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-caneta" checked={c.divide} disabled={ocupado} onChange={(ev) => { const divide = ev.target.checked; void executar(() => salvar('PUT', '/divide', { divide }), 'Divisão atualizada.'); }} /> Divide os gastos</label>}
+        {e.campanha && !e.contas.fechadasEm && e.status !== 'cancelado' && (
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(ev) => { ev.preventDefault(); const cotas = Number(new FormData(ev.currentTarget).get('cotas')); void executar(() => salvar('PUT', '/cotas', { cotas }), 'Cotas atualizadas.'); }}>
+            <div className="w-36"><Campo rotulo="Cotas no racha"><input className="campo" name="cotas" type="number" min={1} max={20} defaultValue={c.cotas} required /></Campo></div>
+            <button className="botao" disabled={ocupado}>Salvar cotas</button>
+          </form>
+        )}
         <div className="grid gap-2 sm:grid-cols-2">
           {c.telefone && <a className="botao" target="_blank" rel="noreferrer" href={linkWhatsApp(c.telefone, mensagem(e, c))}><MessageCircle size={18} aria-hidden /> Abrir WhatsApp</a>}
           <button type="button" className="botao" onClick={() => void copiar(linkPessoal(c), 'Link pessoal copiado. Envie só para esta pessoa.')}><Link2 size={18} aria-hidden /> Copiar link pessoal</button>
           {!e.campanha && <TrocarLink url={`/api/convidados/${c.id}/novo-link`} de={`de ${c.nome}`} pronto={setDados} />}
           {comContas && e.status !== 'cancelado' && <button type="button" className="botao" onClick={() => setPix(true)}>{c.pix ? 'Trocar chave Pix' : 'Informar chave Pix'}</button>}
-          {e.status === 'marcado' && !e.campanha && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={async () => { if (await executar(() => salvar('DELETE', ''), `${c.nome} saiu da lista.`)) aoFechar(); }}>Tirar da lista</button>}
+          {e.status === 'marcado' && !e.campanha && <button type="button" className="botao botao-perigo" disabled={ocupado} onClick={() => void tirar()}>Tirar da lista</button>}
         </div>
         {e.modulo === 'amigo' && !c.temConta && <p className="text-[0.9375rem] text-lapis">Na primeira vez que abrir o par, a pessoa cria um PIN. Se alguém abrir antes dela, ela percebe.</p>}
       </div>
@@ -323,10 +337,11 @@ export function FormDespesa({ enviar, quem }: { enviar: (c: { descricao: string;
 const pagamentosDe = ({ e, setDados }: Props, ajuda: string) => {
   const comum = { url: (id: string) => `/api/pagamentos/${id}`, anexo: (id: string) => `/api/anexos/${id}`, setDados };
   const responder = (id: string) => `/api/eventos/pedidos/${id}`;
+  const devolucao = (id: string) => `/api/eventos/devolucoes/${id}`;
   const travado = e.status === 'cancelado';
   return {
-    abertos: !travado && <PedidosAbertos {...comum} url={responder} ajuda={ajuda} lista={e.pagamentos.flatMap((p) => p.pedidos.map((d) => ({ ...d, de: p.de, para: p.para })))} />,
-    lista: <Pagamentos {...comum} responder={responder} travado={travado} lista={e.pagamentos.map((p) => ({ ...p, pedidos: p.pedidos.filter((d) => d.situacao !== 'aberto') }))} />,
+    abertos: <><DevolucoesAbertas url={devolucao} setDados={setDados} lista={e.pagamentos.flatMap((p) => p.devolucoes.map((d) => ({ ...d, de: p.de })))} />{!travado && <PedidosAbertos {...comum} url={responder} ajuda={ajuda} lista={e.pagamentos.flatMap((p) => p.pedidos.map((d) => ({ ...d, de: p.de, para: p.para })))} />}</>,
+    lista: <Pagamentos {...comum} responder={responder} devolucao={devolucao} travado={travado} lista={e.pagamentos.map((p) => ({ ...p, pedidos: p.pedidos.filter((d) => d.situacao !== 'aberto') }))} />,
   };
 };
 
@@ -343,7 +358,7 @@ function Contas({ e, setDados }: Props) {
       {abertos}
       <Papel>
         <h2 className="mb-2 text-xl">Gastos</h2>
-        {e.despesas.length ? <div className="mb-4"><Despesas lista={e.despesas.map((d) => ({ ...d, muda: vale }))} raiz="/api" aberto={!fechadas} setDados={setDados} /></div>
+        {e.despesas.length ? <div className="mb-4"><Despesas lista={e.despesas.map((d) => ({ ...d, muda: vale }))} raiz="/api" editar aberto={!fechadas} setDados={setDados} /></div>
           : <p className="mb-4 text-lapis">Nenhum gasto registrado. Cada um informa o seu pelo link pessoal, ou você registra aqui.</p>}
         {vale && !fechadas && e.convidados.length > 0 && <div className="border-t border-linha pt-4"><FormDespesa enviar={async (c) => setDados(await api('POST', `/api/eventos/${e.id}/despesas`, c))}
           quem={<Campo rotulo="Quem pagou"><select className="campo" name="convidadoId" required>{e.convidados.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></Campo>} /></div>}
@@ -408,7 +423,7 @@ function Contribuicoes({ e, setDados }: Props) {
       <Papel>
         <h2 className="text-xl">Compras</h2>
         <p className="mb-2 text-lapis">Quem foi convidado vê cada compra, a foto da nota e quanto sobrou.</p>
-        {e.despesas.length > 0 && <div className="mb-3"><Despesas lista={e.despesas.map((d) => ({ ...d, quem: '', muda: vale }))} raiz="/api" aberto={vale} setDados={setDados} /></div>}
+        {e.despesas.length > 0 && <div className="mb-3"><Despesas lista={e.despesas.map((d) => ({ ...d, quem: '', muda: vale }))} raiz="/api" editar aberto={vale} setDados={setDados} /></div>}
         {vale && <div className="border-t border-linha pt-4"><FormDespesa enviar={async (c) => setDados(await api('POST', `/api/eventos/${e.id}/despesas`, c))} /></div>}
       </Papel>
     </>

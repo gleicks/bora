@@ -1,5 +1,6 @@
-import { Basketball, Cake, CalendarPlus, CalendarSearch, Camera, Check, Clock, Club, Dices, Flame, Gamepad2, Gift, Goal, HelpCircle, Joystick, MapPin, Minus, PiggyBank, Puzzle, Ticket, Trash2, Trophy, UtensilsCrossed, Volleyball, X, type LucideIcon } from 'lucide-react';
+import { Basketball, Cake, CalendarPlus, CalendarSearch, Camera, Check, Clock, Club, Dices, Flame, Gamepad2, Gift, Goal, HelpCircle, Joystick, MapPin, Minus, Pencil, PiggyBank, Puzzle, Ticket, Trash2, Trophy, UtensilsCrossed, Volleyball, X, type LucideIcon } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
+import type { Devolucao } from '../../server/boloes.ts';
 import type { CorpoPresenca } from '../../server/presenca.ts';
 import type { EventoGeral, EventoGestao, Resposta, ResumoEvento } from '../../server/eventos.ts';
 import { arquivoAgenda, linkAgendaDoCelular, linkGoogleAgenda, type Compromisso } from '../../shared/agenda.ts';
@@ -9,8 +10,9 @@ import { CONTEM, EVENTOS, type Contem, type Modulo, type TipoEvento } from '../.
 import { pontosDe, type Campanha } from '../../shared/times.ts';
 import { api } from '../api.ts';
 import { arquivo, baixar, NO_APP } from '../links.ts';
-import { diaHora, diaLongo, emLista, falta, hora, plural, reais } from '../formato.ts';
-import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, type DadosPix } from './base.tsx';
+import { centavos, diaHora, diaLongo, emLista, falta, hora, plural, reais, valorCampo } from '../formato.ts';
+import { Campo, CamposPix, Dialogo, Papel, Situacao, useAcao, useAviso, type DadosPix } from './base.tsx';
+import { Devolucoes } from './devolucoes.tsx';
 import { BotaoEnviar } from './enviar.tsx';
 import { Pedidos, type PedidoNaLista } from './pedidos.tsx';
 
@@ -177,7 +179,7 @@ export function ResumoContas({ e }: { e: Qualquer }) {
   return (
     <Papel>
       <h2 className="mb-1 text-xl">Divisão dos gastos</h2>
-      <dl>{linha('Total', reais(total))}{linha(e.campanha ? 'Por pessoa' : 'Por adulto', reais(porAdulto), true)}</dl>
+      <dl>{linha('Total', reais(total))}{linha(e.campanha ? e.convidados.some((c) => c.cotas > 1) ? 'Por cota' : 'Por pessoa' : 'Por adulto', reais(porAdulto), true)}</dl>
       <p className="mt-2 text-lapis">{!e.campanha && REGRAS[e.dados.regraCrianca ?? 'meia']}{sobra > 0 && ` Sobra de ${reais(sobra)} do arredondamento, a favor de quem pagou.`}</p>
       <p className="mt-1 text-lapis">{fechadasEm ? `Contas fechadas em ${diaHora(fechadasEm)}.` : 'Valor provisório até o organizador fechar as contas.'}</p>
     </Papel>
@@ -197,14 +199,16 @@ export function Meta({ e }: { e: Qualquer }) {
   );
 }
 
-export interface PagamentoNaLista { id: string; de: string; para?: string | null; valor: number; situacao: 'pago' | 'em_analise' | 'pendente'; comprovantes: { id: string; mime: string; em: string }[]; /** Cotas a mais: as aprovadas já estão no valor. */ pedidos: PedidoNaLista[] }
+export interface PagamentoNaLista { id: string; de: string; para?: string | null; valor: number; situacao: 'pago' | 'em_analise' | 'pendente'; comprovantes: { id: string; mime: string; em: string }[]; /** Cotas a mais: as aprovadas já estão no valor. */ pedidos: PedidoNaLista[]; devolucoes?: Devolucao[] }
 /** Pagamentos a conferir. Serve ao organizador e a quem recebe pelo link pessoal, cada um com os seus endereços. */
-export function Pagamentos({ lista, url, anexo, setDados, travado, responder }: { lista: PagamentoNaLista[]; url: (id: string) => string; anexo: (id: string) => string; setDados: (e: any) => void; travado?: boolean; /** Endereço de quem organiza para responder um pedido de cotas a mais. */ responder?: (id: string) => string }) {
+export function Pagamentos({ lista, url, anexo, setDados, travado, responder, devolucao }: { lista: PagamentoNaLista[]; /** Endereço de quem organiza para desmarcar uma devolução. As pendentes ficam na caixa do alto. */ devolucao?: (id: string) => string; url: (id: string) => string; anexo: (id: string) => string; setDados: (e: any) => void; travado?: boolean; /** Endereço de quem organiza para responder um pedido de cotas a mais. */ responder?: (id: string) => string }) {
   const { ocupado, executar } = useAcao();
+  const avisar = useAviso();
   const [recusando, setRecusando] = useState<PagamentoNaLista | null>(null);
+  const [mudando, setMudando] = useState<PagamentoNaLista | null>(null);
   const mudar = (id: string, corpo: object, sucesso: string) => executar(async () => setDados(await api('POST', url(id), corpo)), sucesso);
   // Um pedido de cotas a mais prende o pagamento, e só quem organiza responde ao pedido.
-  const preso = (p: PagamentoNaLista) => !responder && p.situacao === 'pago' && p.pedidos.some((d) => d.situacao !== 'recusado');
+  const preso = (p: PagamentoNaLista) => !responder && p.situacao === 'pago' && p.pedidos.some((d) => d.situacao === 'aberto' || d.situacao === 'aprovado');
   return (
     <>
       <ul className="divide-y divide-linha">
@@ -217,15 +221,30 @@ export function Pagamentos({ lista, url, anexo, setDados, travado, responder }: 
             <Situacao pagamento={p.situacao} encerrado={false} />
             {!travado && !preso(p) && (
               <div className="ml-auto flex flex-wrap gap-2">
+                {responder && <button type="button" className="botao-icone" aria-label={`Alterar o valor de ${p.de}`} title="Alterar valor" onClick={() => setMudando(p)}><Pencil size={18} /></button>}
                 {p.situacao === 'em_analise' && <button type="button" className="botao botao-pequeno" onClick={() => setRecusando(p)}>Pedir outro</button>}
                 {p.situacao === 'pago' ? <button type="button" className="botao botao-pequeno botao-perigo" disabled={ocupado} aria-label={`Desfazer pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'desfazer' }, 'Aprovação desfeita.')}>Desfazer</button>
                   : <button type="button" className={`botao botao-pequeno ${p.situacao === 'em_analise' ? 'botao-principal' : ''}`} disabled={ocupado} aria-label={`Aprovar pagamento de ${p.de}`} onClick={() => void mudar(p.id, { acao: 'confirmar' }, `Pagamento de ${p.de} aprovado.`)}><Check size={18} aria-hidden /> Aprovar</button>}
               </div>
             )}
             {p.pedidos.length > 0 && <div className="basis-full border-l-2 border-linha pl-4"><Pedidos lista={p.pedidos} url={travado ? undefined : responder} anexo={anexo} setDados={setDados} /></div>}
+            {devolucao && p.devolucoes?.some((d) => d.feitaEm) && <div className="basis-full border-l-2 border-linha pl-4"><Devolucoes lista={p.devolucoes.filter((d) => d.feitaEm)} url={devolucao} setDados={setDados} /></div>}
           </li>
         ))}
       </ul>
+      {mudando && (
+        <Dialogo titulo={`Alterar o valor de ${mudando.de}`} aoFechar={() => setMudando(null)}>
+          <form className="space-y-4" onSubmit={async (ev) => {
+            ev.preventDefault();
+            const valor = centavos(String(new FormData(ev.currentTarget).get('valor')));
+            if (!valor) return avisar('Informe o valor no formato 120,50.', true);
+            if (await executar(async () => setDados(await api('PUT', url(mudando.id), { valor })), 'Valor atualizado.')) setMudando(null);
+          }}>
+            <Campo rotulo="Novo valor (R$)" dica={`Hoje é ${reais(mudando.valor)}. A parte dos outros não muda${mudando.situacao === 'pago' ? ', e o pagamento continua aprovado' : ''}.`}><input className="campo" name="valor" inputMode="decimal" defaultValue={valorCampo(mudando.valor)} required data-foco /></Campo>
+            <button className="botao botao-principal w-full" disabled={ocupado}>Salvar valor</button>
+          </form>
+        </Dialogo>
+      )}
       {recusando && (
         <Dialogo titulo={`Pedir outro comprovante a ${recusando.de}`} aoFechar={() => setRecusando(null)}>
           <form className="space-y-4" onSubmit={async (ev) => { ev.preventDefault(); if (await mudar(recusando.id, { acao: 'recusar', motivo: new FormData(ev.currentTarget).get('motivo') }, 'Pedido registrado. Avise a pessoa.')) setRecusando(null); }}>
@@ -241,9 +260,11 @@ export function Pagamentos({ lista, url, anexo, setDados, travado, responder }: 
 export interface GastoNaLista { id: string; descricao: string; valor: number; /** Vazio em uma compra da vaquinha. */ quem: string; notas: { id: string; em: string }[]; temNota?: boolean; /** Quem registrou e quem organiza podem mudar. */ muda: boolean }
 const MAX_NOTAS = 3;
 /** Gastos, com a foto da nota de cada um. `raiz` é o começo dos endereços: os de quem organiza ou os do link pessoal. */
-export function Despesas({ lista, raiz, aberto, setDados }: { lista: GastoNaLista[]; raiz: string; aberto: boolean; setDados: (e: any) => void }) {
+export function Despesas({ lista, raiz, aberto, setDados, editar }: { /** Só quem organiza corrige o nome e o valor. */ editar?: boolean; lista: GastoNaLista[]; raiz: string; aberto: boolean; setDados: (e: any) => void }) {
   const { ocupado, executar } = useAcao();
+  const avisar = useAviso();
   const [vendo, setVendo] = useState<string | null>(null);
+  const [mudando, setMudando] = useState<GastoNaLista | null>(null);
   const gasto = lista.find((d) => d.id === vendo);
   const apagar = (caminho: string, sucesso: string) => void executar(async () => setDados(await api('DELETE', `${raiz}/${caminho}`)), sucesso);
   return (
@@ -254,11 +275,27 @@ export function Despesas({ lista, raiz, aberto, setDados }: { lista: GastoNaList
             <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-semibold">{d.descricao}</span>
               <span className="block text-lapis empty:hidden">{d.quem && `${d.quem} pagou`}{d.notas.map((n, i) => <span key={n.id}>{(d.quem || i > 0) && ', '}<a className="link" href={arquivo(`${raiz}/anexos/${n.id}`)} target="_blank" rel="noreferrer">ver nota{d.notas.length > 1 && ` ${i + 1}`}</a></span>)}{!d.notas.length && d.temNota && ', com a foto da nota'}</span></p>
             <strong className="whitespace-nowrap">{reais(d.valor)}</strong>
+            {editar && d.muda && aberto && <button type="button" className="botao-icone" aria-label={`Editar ${d.descricao}`} title="Editar gasto" onClick={() => setMudando(d)}><Pencil size={18} /></button>}
             {d.muda && <button type="button" className="botao-icone" aria-label={`Foto da nota de ${d.descricao}`} title="Foto da nota" onClick={() => setVendo(d.id)}><Camera size={18} /></button>}
             {d.muda && aberto && <button type="button" className="botao-icone hover:text-falta!" aria-label={`Remover ${d.descricao}`} disabled={ocupado} onClick={() => apagar(`despesas/${d.id}`, 'Gasto removido.')}><Trash2 size={18} /></button>}
           </li>
         ))}
       </ul>
+      {mudando && (
+        <Dialogo titulo="Editar gasto" aoFechar={() => setMudando(null)}>
+          <form className="space-y-4" onSubmit={async (ev) => {
+            ev.preventDefault();
+            const f = new FormData(ev.currentTarget);
+            const valor = centavos(String(f.get('valor')));
+            if (!valor) return avisar('Informe o valor no formato 120,50.', true);
+            if (await executar(async () => setDados(await api('PUT', `${raiz}/despesas/${mudando.id}`, { descricao: f.get('descricao'), valor })), 'Gasto atualizado.')) setMudando(null);
+          }}>
+            <Campo rotulo="O que foi comprado"><input className="campo" name="descricao" maxLength={80} defaultValue={mudando.descricao} required data-foco /></Campo>
+            <Campo rotulo="Valor (R$)"><input className="campo" name="valor" inputMode="decimal" defaultValue={valorCampo(mudando.valor)} required /></Campo>
+            <button className="botao botao-principal w-full" disabled={ocupado}>Salvar gasto</button>
+          </form>
+        </Dialogo>
+      )}
       {gasto && (
         <Dialogo titulo={`Nota de ${gasto.descricao}`} aoFechar={() => setVendo(null)}>
           <p className="mb-3">A foto mostra a todos quanto custou. Quem tem link pessoal consegue abrir, então cubra CPF e número de cartão.</p>

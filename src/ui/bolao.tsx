@@ -64,6 +64,7 @@ export function Contas({ b }: { b: B }) {
       <h2 className="mb-2 text-xl">Contas do bolão</h2>
       <dl>
         {linha('Arrecadado', reais(t.arrecadado), `${plural(t.cotasPagas, 'cota paga', 'cotas pagas')} de ${reais(b.valorCota)}${b.status === 'aberto' && t.cotas > t.cotasPagas ? `, de ${t.cotas} reservadas` : ''}`)}
+        {t.aDevolver > 0 && linha('A devolver', `− ${reais(t.aDevolver)}`, 'cotas pagas que alguém tirou')}
         {linha('Custo dos jogos', `− ${reais(t.custoJogos)}`, plural(b.jogos.length, 'jogo registrado', 'jogos registrados'))}
         {b.outrosCustos > 0 && linha('Outros custos', `− ${reais(b.outrosCustos)}`)}
         {linha(t.saldo < 0 ? 'Falta para cobrir os jogos' : 'Saldo', reais(Math.abs(t.saldo)), undefined, true)}

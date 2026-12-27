@@ -9,9 +9,10 @@ import { avisar } from './avisos.ts';
 import { nomePublico } from './boloes.ts';
 import { completarSessoes } from './campanhas.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
+import { marcarDevolucao } from './devolucoes.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import {
-  anotar, apagarNota, carregarEvento, COM_ITENS, dataHora as escrever, fecharContas, filaDoJogo, guardarNota, incluirCompra, incluirDespesa, mudarPagamento, quemAcompanha, reabrirContas, registrarContribuicao,
+  anotar, apagarNota, carregarEvento, COM_ITENS, dataHora as escrever, fecharContas, filaDoJogo, guardarNota, incluirCompra, incluirDespesa, mudarDespesa, mudarPagamento, mudarValor, quemAcompanha, reabrirContas, registrarContribuicao,
   removerDespesa, travarEvento, visaoGestao, type DadosEvento,
 } from './eventos.ts';
 import { convidarPessoas, removerConvidado, responder, type CorpoPresenca } from './presenca.ts';
@@ -236,6 +237,18 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
       await anotar(q, e.id, req.usuario.nome, `${req.body.divide ? 'Incluiu' : 'Tirou'} ${await nomeConvidado(q, req.params.id)} ${req.body.divide ? 'na' : 'da'} divisão dos gastos.`);
     }));
 
+  /** Quantas partes a pessoa tem no racha. Não muda vaga, time nem presença. */
+  app.put<Id & { Body: { cotas: number } }>('/api/convidados/:id/cotas', { schema: { params: idUuid, body: objeto({ cotas: inteiro(1, 20) }, ['cotas']) } },
+    (req) => alterar(req, { convidado: req.params.id }, VALENDO, async (q, e) => {
+      if (e.modulo !== 'jogo') throw new Aviso('Só os jogos têm cotas no racha. Neste evento, mude quantas pessoas vão.', 409);
+      if (e.contas_em) throw new Aviso('As contas já estão fechadas. Reabra antes de mudar as cotas.', 409);
+      const [c] = await q('SELECT cotas FROM convidados WHERE id = $1', [req.params.id]);
+      const { cotas } = req.body;
+      if (c!.cotas === cotas) return;
+      await q('UPDATE convidados SET cotas = $2 WHERE id = $1', [req.params.id, cotas]);
+      await anotar(q, e.id, req.usuario.nome, `Mudou ${await nomeConvidado(q, req.params.id)} de ${c!.cotas} para ${cotas} ${cotas === 1 ? 'cota' : 'cotas'} no racha.`);
+    }));
+
   app.put<Id & { Body: CorpoPix }>('/api/convidados/:id/pix', { schema: { params: idUuid, body: camposPixProprio } },
     (req) => alterar(req, { convidado: req.params.id }, VALENDO, (q, e) => trocarPix(q, e, req.params.id, req.body, req.usuario.nome)));
 
@@ -293,11 +306,17 @@ export async function rotasEventos(app: FastifyInstance, { db, modulos }: { db: 
   app.post<Id & { Body: { convidadoId: string; valor: number } }>('/api/eventos/:id/contribuicoes', {
     schema: { params: idUuid, body: objeto({ convidadoId: uuid, valor: inteiro(1, VALOR_MAX) }, ['convidadoId', 'valor']) },
   }, (req) => alterar(req, { evento: req.params.id }, VALENDO, (q, e) => registrarContribuicao(q, e, req.body.convidadoId, req.body.valor, req.usuario.nome, req.usuario.id)));
+  app.put<Id & { Body: { descricao: string; valor: number } }>('/api/despesas/:id', { schema: { params: idUuid, body: objeto(camposDespesa, ['descricao', 'valor']) } },
+    (req) => alterar(req, { despesa: req.params.id }, VALENDO, (q, e) => mudarDespesa(q, e, req.params.id, req.body, req.usuario.nome)));
   app.delete<Id>('/api/despesas/:id', { schema: { params: idUuid } }, (req) => alterar(req, { despesa: req.params.id }, VALENDO, (q, e) => removerDespesa(q, e, req.params.id, req.usuario.nome)));
   app.post<Id & { Body: { fechar: boolean } }>('/api/eventos/:id/contas', { schema: { params: idUuid, body: objeto({ fechar: { type: 'boolean' } }, ['fechar']) } },
     (req) => alterar(req, { evento: req.params.id }, VALENDO, (q, e) => (req.body.fechar ? fecharContas(q, e, req.usuario.nome, req.usuario.id) : reabrirContas(q, e, req.usuario.nome))));
   app.post<Id & { Body: CorpoPagamento }>('/api/pagamentos/:id', { schema: { params: idUuid, body: camposPagamento } },
     (req) => alterar(req, { pagamento: req.params.id }, VALENDO, (q, e) => mudarPagamento(q, e, req.params.id, req.body.acao, req.body.motivo?.trim() ?? '', req.usuario.nome, req.usuario.id)));
+  app.put<Id & { Body: { valor: number } }>('/api/pagamentos/:id', { schema: { params: idUuid, body: objeto({ valor: inteiro(1, VALOR_MAX) }, ['valor']) } },
+    (req) => alterar(req, { pagamento: req.params.id }, VALENDO, (q, e) => mudarValor(q, e, req.params.id, req.body.valor, req.usuario.nome, req.usuario.id)));
+  app.post<Id & { Body: { feita: boolean } }>('/api/eventos/devolucoes/:id', { schema: { params: idUuid, body: objeto({ feita: { type: 'boolean' } }, ['feita']) } },
+    (req) => alterar(req, { devolucaoDeEvento: req.params.id }, TODOS, (q, e) => marcarDevolucao(q, { tipo: 'evento', linha: e }, req.params.id, req.body.feita, req.usuario.nome, req.usuario.id)));
   /** Cotas a mais, ou contribuição a mais, de quem já pagou. */
   app.post<Id & { Body: CorpoPedido }>('/api/eventos/pedidos/:id', { schema: { params: idUuid, body: camposPedido } },
     (req) => alterar(req, { pedidoDeEvento: req.params.id }, VALENDO, (q, e) => responderPedido(q, { tipo: 'evento', linha: e }, req.params.id, req.body, req.usuario.nome, req.usuario.id)));

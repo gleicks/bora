@@ -31,7 +31,7 @@ export interface Pedido {
   id: string;
   /** Nula na vaquinha, em que cada um escolhe quanto dá. */
   cotas: number | null;
-  valor: number; situacao: 'aberto' | 'aprovado' | 'recusado'; motivoRecusa: string; em: Date;
+  valor: number; /** 'ajustado' é um aprovado que uma mudança posterior nas cotas já engloba. */ situacao: 'aberto' | 'aprovado' | 'recusado' | 'ajustado'; motivoRecusa: string; em: Date;
   comprovantes: { id: string; mime: string; em: string }[];
 }
 /** Pedidos de um bolão ou evento, do mais antigo para o mais novo. A resposta separa os de cada participação ou pagamento. */
@@ -41,10 +41,19 @@ export async function carregarPedidos(q: Consulta, tipo: 'bolao' | 'evento', id:
     FROM pedidos_cota d WHERE d.${tipo}_id = $1 ORDER BY d.criado_em`, [id]);
   return (alvo) => linhas.filter((d) => d.alvo === alvo).map(({ alvo: _, ...d }) => d as unknown as Pedido);
 }
+/** Dinheiro a devolver a quem tirou cotas que já tinha pagado. */
+export interface Devolucao { id: string; /** Nula na vaquinha. */ cotas: number | null; valor: number; em: Date; /** Nula enquanto o dinheiro não voltou. */ feitaEm: Date | null }
+export async function carregarDevolucoes(q: Consulta, tipo: 'bolao' | 'evento', id: string): Promise<(alvo: string) => Devolucao[]> {
+  const linhas = await q(`SELECT coalesce(participacao_id, pagamento_id) AS alvo, id, cotas, valor, criado_em AS em, feita_em AS "feitaEm" FROM devolucoes WHERE ${tipo}_id = $1 ORDER BY criado_em`, [id]);
+  return (alvo) => linhas.filter((d) => d.alvo === alvo).map(({ alvo: _, ...d }) => d as unknown as Devolucao);
+}
+export const somarPendentes = (l: Devolucao[]) => l.reduce((t, d) => t + (d.feitaEm ? 0 : d.valor), 0);
 /** As cotas e o valor da pessoa já incluem o que foi aprovado depois. Desfazer só o primeiro pagamento deixaria a conta errada. */
 export async function exigirSemPedidos(q: Consulta, alvo: string) {
-  const [d] = await q(`SELECT 1 FROM pedidos_cota WHERE coalesce(participacao_id, pagamento_id) = $1 AND situacao <> 'recusado' LIMIT 1`, [alvo]);
+  const [d] = await q(`SELECT 1 FROM pedidos_cota WHERE coalesce(participacao_id, pagamento_id) = $1 AND situacao IN ('aberto', 'aprovado') LIMIT 1`, [alvo]);
   if (d) throw new Aviso('Este pagamento tem um pedido de cotas a mais. Desfaça ou recuse o pedido antes.', 409);
+  const [v] = await q('SELECT 1 FROM devolucoes WHERE coalesce(participacao_id, pagamento_id) = $1 AND feita_em IS NULL LIMIT 1', [alvo]);
+  if (v) throw new Aviso('Esta pessoa tem uma devolução pendente. Marque a devolução antes.', 409);
 }
 
 /** Tudo sobre um bolão, já com totais, acertos e rateio calculados. */
@@ -60,6 +69,8 @@ export async function carregarBolao(q: Consulta, id: string) {
   const bilhetes = await q('SELECT id, mime, apos_sorteio, criado_em FROM arquivos WHERE bolao_id = $1 AND participacao_id IS NULL ORDER BY criado_em', [id]);
   const historico = await q('SELECT autor, texto, em FROM historico WHERE bolao_id = $1 ORDER BY id DESC', [id]);
   const pedidos = await carregarPedidos(q, 'bolao', id);
+  const devolucoes = await carregarDevolucoes(q, 'bolao', id);
+  const aDevolver = participacoes.reduce((t, p) => t + somarPendentes(devolucoes(p.id)), 0);
 
   const l = LOTERIAS[b.loteria as LoteriaId];
   const resultado = b.resultado as Resultado | null;
@@ -106,7 +117,8 @@ export async function carregarBolao(q: Consulta, id: string) {
     pixProprio: b.pix_chave ? { pixTipo: b.pix_tipo as string, pixChave: b.pix_chave as string, pixTitular: b.pix_titular as string, pixCidade: b.pix_cidade as string } : null,
     totais: {
       cotas, cotasPagas,
-      arrecadado: cotasPagas * b.valor_cota,
+      /** O que ainda vai ser devolvido continua aqui, mas não conta no saldo. */
+      arrecadado: cotasPagas * b.valor_cota + aDevolver, aDevolver,
       previsto: cotas * b.valor_cota,
       custoJogos,
       saldo: cotasPagas * b.valor_cota - custoJogos - b.outros_custos,
@@ -128,7 +140,7 @@ export async function carregarBolao(q: Consulta, id: string) {
       premio: p.pagamento === 'pago' ? porCota * p.cotas : 0,
       premioPagoEm: p.premio_pago_em as Date | null,
       comprovantes: p.comprovantes as { id: string; mime: string; em: string }[],
-      pedidos: pedidos(p.id),
+      pedidos: pedidos(p.id), devolucoes: devolucoes(p.id),
     })),
     jogos: jogosLidos,
     bilhetes: bilhetes.map((a) => ({ id: a.id as string, mime: a.mime as string, aposSorteio: a.apos_sorteio as boolean })),

@@ -12,7 +12,7 @@ import type { Banco, Consulta, Linha } from './db.ts';
 import { acharEvento, verEntrada } from './entrada.ts';
 import { Aviso, naoEncontrado } from './erros.ts';
 import { anotar, apagarNota, carregarEvento, COM_ITENS, guardarNota, incluirDespesa, mudarPagamento, paraMaisCotas, removerDespesa, travarEvento, visaoConvidado, visaoGeral } from './eventos.ts';
-import { desistirDoPedido, enviarComprovanteDoPedido, pedirMais } from './pedidos.ts';
+import { desistirDoPedido, enviarComprovanteDoPedido, pedirMais, retirarPedido } from './pedidos.ts';
 import { responder, type CorpoPresenca } from './presenca.ts';
 import {
   camposContem, camposDespesa, camposItem, camposPagamento, camposPixProprio, camposPresenca, dizerContem, enderecoWeb, incluirItens, incluirPresente, inteiro, objeto, retirarPresente, texto, trocarPix, uuid, VALOR_MAX,
@@ -162,6 +162,8 @@ export async function rotasConvidados(app: FastifyInstance, { db, modulos }: { d
     await pedirMais(q, { tipo: 'evento', linha: e }, { alvo: alvo.id, nome: c.nome, cotas: livre ? null : Number(cotas), valor: total, corpo: req.body });
   }));
   app.post<TId>(`${url}/pedidos/:id/comprovante`, { schema: { params }, ...envio }, (req) => alterar(req, VALENDO, (q, e, c) => enviarComprovanteDoPedido(q, { tipo: 'evento', linha: e }, req.params.id, c.id, req.body)));
+  /** Tira cotas a mais que já foram pagas e aprovadas. */
+  app.post<TId>(`${url}/pedidos/:id/retirar`, { schema: { params }, ...envio }, (req) => alterar(req, VALENDO, (q, e, c) => retirarPedido(q, { tipo: 'evento', linha: e }, req.params.id, c.id)));
   app.delete<TId>(`${url}/pedidos/:id`, { schema: { params } }, (req) => alterar(req, VALENDO, (q, e, c) => desistirDoPedido(q, { tipo: 'evento', linha: e }, req.params.id, c.id)));
   /** Quem recebe confere o próprio dinheiro, sem depender do organizador. */
   app.post<TId & { Body: CorpoPagamento }>(`${url}/pagamentos/:id`, { schema: { params, body: camposPagamento } },

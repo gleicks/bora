@@ -25,11 +25,14 @@ export async function rotasMinhaConta(app: FastifyInstance, { db, seguro }: { db
     const cotasAMais = await db.q(`SELECT coalesce(b.titulo, e.titulo) AS titulo, d.cotas, d.valor AS "valorEmCentavos", d.situacao, d.criado_em AS "pedidoEm" FROM pedidos_cota d
       LEFT JOIN boloes b ON b.id = d.bolao_id LEFT JOIN participacoes x ON x.id = d.participacao_id LEFT JOIN eventos e ON e.id = d.evento_id LEFT JOIN pagamentos g ON g.id = d.pagamento_id LEFT JOIN convidados c ON c.id = g.de_id
       JOIN pessoas p ON p.id = coalesce(x.pessoa_id, c.pessoa_id) WHERE p.usuario_id = $1 ORDER BY d.criado_em`, eu);
+    const devolucoes = await db.q(`SELECT coalesce(b.titulo, e.titulo) AS titulo, d.cotas, d.valor AS "valorEmCentavos", d.criado_em AS "pedidaEm", d.feita_em AS "devolvidaEm" FROM devolucoes d
+      LEFT JOIN boloes b ON b.id = d.bolao_id LEFT JOIN participacoes x ON x.id = d.participacao_id LEFT JOIN eventos e ON e.id = d.evento_id LEFT JOIN pagamentos g ON g.id = d.pagamento_id LEFT JOIN convidados c ON c.id = g.de_id
+      JOIN pessoas p ON p.id = coalesce(x.pessoa_id, c.pessoa_id) WHERE p.usuario_id = $1 ORDER BY d.criado_em`, eu);
     const jogos = await db.q(`SELECT t.nome AS turma, k.nome AS jogo, j.personagem FROM campanha_jogadores j JOIN campanhas k ON k.id = j.campanha_id JOIN turmas t ON t.id = k.turma_id JOIN pessoas p ON p.id = j.pessoa_id WHERE p.usuario_id = $1 ORDER BY k.nome`, eu);
     const enquetes = await db.q(`SELECT x.titulo AS enquete, d.em AS data, y.voto FROM enquete_votos y JOIN enquete_votantes v ON v.id = y.votante_id JOIN enquete_datas d ON d.id = y.data_id JOIN enquetes x ON x.id = y.enquete_id
       JOIN pessoas p ON p.id = v.pessoa_id WHERE p.usuario_id = $1 ORDER BY x.criado_em, d.em`, eu);
     reply.header('Content-Disposition', 'attachment; filename="meus-dados-bora.json"');
-    return { geradoEm: new Date().toISOString(), conta, turmas, boloes, eventos, pagamentos, cotasAMais, jogos, enquetes };
+    return { geradoEm: new Date().toISOString(), conta, turmas, boloes, eventos, pagamentos, cotasAMais, devolucoes, jogos, enquetes };
   });
 
   /** O nome continua no histórico das turmas. Contato, aniversário, restrição alimentar e desejos somem. */

@@ -8,6 +8,7 @@ import { avisar, avisarCada } from './avisos.ts';
 import { carregarBolao, exigirSemPedidos, jaSorteou, marcaTardia, nomePublico, registrar, type Resultado } from './boloes.ts';
 import type { BuscarCaixa } from './caixa.ts';
 import type { Banco, Consulta, Linha } from './db.ts';
+import { ajustarPedidos, marcarDevolucao } from './devolucoes.ts';
 import { Aviso, naoEncontrado, validar } from './erros.ts';
 import { dataHora as dataHoraCurta } from './eventos.ts';
 import { camposPedido, responderPedido, type CorpoPedido } from './pedidos.ts';
@@ -302,11 +303,12 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
   }, async (req) => {
     return alterar(req, { participacao: req.params.id }, async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, ['aberto']);
-      if (p.pagamento !== 'pendente') throw new Aviso('O pagamento desta pessoa já foi enviado. Desfaça o pagamento para mudar as cotas.', 409);
       if (jaSorteou(bolao)) throw new Aviso('O sorteio já aconteceu. As cotas não podem mais mudar.', 409);
       if (p.cotas !== req.body.cotas) {
         await q('UPDATE participacoes SET cotas = $2 WHERE id = $1', [p.id, req.body.cotas]);
-        await registrar(q, bolao.id, req.usuario.nome, `Mudou ${nome} de ${p.cotas} para ${plural(req.body.cotas, 'cota', 'cotas')}.`);
+        await registrar(q, bolao.id, req.usuario.nome, `Mudou ${nome} de ${p.cotas} para ${plural(req.body.cotas, 'cota', 'cotas')}${p.pagamento === 'pago' ? ', com o pagamento já aprovado' : ''}.`);
+        await ajustarPedidos(q, p.id);
+        await avisar(q, [p.pessoa_id], { bolao: bolao.id, chave: `cotas:${p.id}:${Date.now()}`, titulo: bolao.titulo, texto: `Quem organiza mudou a sua parte de ${p.cotas} para ${plural(req.body.cotas, 'cota', 'cotas')}. Agora ela é de ${reais(req.body.cotas * bolao.valor_cota)}.` }, req.usuario.id);
       }
     });
   });
@@ -314,9 +316,13 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
   app.delete<Id>('/api/participacoes/:id', { schema: { params: idUuid } }, async (req) => {
     return alterar(req, { participacao: req.params.id }, async (q) => {
       const { bolao, p, nome } = await participacao(q, req.params.id, ['aberto']);
-      if (p.pagamento !== 'pendente') throw new Aviso('Esta pessoa já enviou pagamento. Desfaça o pagamento antes de remover.', 409);
+      if (p.pagamento !== 'pendente' && jaSorteou(bolao)) throw new Aviso('O sorteio já aconteceu. Quem já pagou não pode mais ser excluído.', 409);
+      const [v] = await q('SELECT coalesce(sum(valor), 0)::int AS valor FROM devolucoes WHERE participacao_id = $1 AND feita_em IS NULL', [p.id]);
+      const pago = p.pagamento === 'pago' ? p.cotas * bolao.valor_cota : 0;
+      // Comprovantes, pedidos e devoluções vão junto. O histórico guarda quanto a pessoa tinha pagado.
       await q('DELETE FROM participacoes WHERE id = $1', [p.id]);
-      await registrar(q, bolao.id, req.usuario.nome, `Removeu ${nome} do bolão.`);
+      await registrar(q, bolao.id, req.usuario.nome, `Removeu ${nome} do bolão${pago ? `, com ${plural(p.cotas, 'cota já paga', 'cotas já pagas')}. Saiu do total: ${reais(pago + v!.valor)}` : p.pagamento === 'em_analise' ? ', com um comprovante sem conferir' : ''}.`);
+      await avisar(q, [p.pessoa_id], { bolao: bolao.id, chave: `removido:${p.id}`, titulo: bolao.titulo, texto: `Quem organiza tirou você do bolão.${p.pagamento === 'pendente' ? '' : ' Se você já pagou, combine a devolução.'}` }, req.usuario.id);
       await limparDeFora(q);
     });
   });
@@ -369,6 +375,15 @@ export async function rotasBoloes(app: FastifyInstance, { db, buscar }: { db: Ba
     const [ref] = await q('SELECT bolao_id FROM pedidos_cota WHERE id = $1', [req.params.id]);
     if (!ref) throw naoEncontrado('Pedido');
     await responderPedido(q, { tipo: 'bolao', linha: await travar(q, ref.bolao_id, ['aberto']) }, req.params.id, req.body, req.usuario.nome, req.usuario.id);
+  }));
+
+  /** O dinheiro pode voltar depois do sorteio, então vale em qualquer situação. */
+  app.post<Id & { Body: { feita: boolean } }>('/api/boloes/devolucoes/:id', {
+    schema: { params: idUuid, body: { type: 'object', required: ['feita'], additionalProperties: false, properties: { feita: { type: 'boolean' } } } },
+  }, (req) => alterar(req, { devolucaoDeBolao: req.params.id }, async (q) => {
+    const [ref] = await q('SELECT bolao_id FROM devolucoes WHERE id = $1', [req.params.id]);
+    if (!ref) throw naoEncontrado('Devolução');
+    await marcarDevolucao(q, { tipo: 'bolao', linha: await travar(q, ref.bolao_id) }, req.params.id, req.body.feita, req.usuario.nome, req.usuario.id);
   }));
 
   app.post<Id & { Body: { pago: boolean } }>('/api/participacoes/:id/premio', {
